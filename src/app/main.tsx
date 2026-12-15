@@ -1,6 +1,6 @@
 import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowLeftRight, Wallet, Menu, X, ShieldCheck } from 'lucide-react'
+import { ArrowLeftRight, Layers, Network, Wallet, Menu, X, ShieldCheck } from 'lucide-react'
 import mark from './mark.svg'
 import '../styles/base.css'
 
@@ -17,6 +17,12 @@ const tools = [
     icon: ArrowLeftRight,
     Page: lazy(() => import('../tools/type-converter/Converter')),
   },
+  {
+    id: 'weth',
+    title: 'ETH 包装与解包',
+    icon: Layers,
+    Page: lazy(() => import('../tools/weth/Weth')),
+  },
 ] as const
 
 function currentTool() {
@@ -25,7 +31,7 @@ function currentTool() {
 function App() {
   const [tool, setTool] = useState(currentTool)
   const [open, setOpen] = useState(false)
-  const [hasWallet, setHasWallet] = useState(false)
+  const [guarded, setGuarded] = useState(false)
   useEffect(() => {
     document.title = tool.title + ' · Tools'
     const path = '#/' + tool.id
@@ -33,19 +39,23 @@ function App() {
     const route = () => {
       if (
         currentTool() !== tool &&
-        hasWallet &&
-        !confirm('离开会清空当前钱包及密钥，确定继续吗？')
+        guarded &&
+        !confirm(
+          tool.id === 'weth'
+            ? '离开会停止跟踪交易，但无法取消钱包请求或链上交易。确定离开吗？'
+            : '离开会清空当前钱包及密钥，确定继续吗？',
+        )
       ) {
         history.replaceState(null, '', path)
         return
       }
-      if (currentTool() !== tool) setHasWallet(false)
+      if (currentTool() !== tool) setGuarded(false)
       setTool(currentTool())
       setOpen(false)
     }
     window.addEventListener('hashchange', route)
     return () => window.removeEventListener('hashchange', route)
-  }, [tool, hasWallet])
+  }, [tool, guarded])
   return (
     <>
       <aside
@@ -79,13 +89,22 @@ function App() {
           ))}
         </nav>
         <div className="privacy">
-          <ShieldCheck />
-          仅在本地运行
+          {tool.id === 'weth' ? (
+            <>
+              <Network />
+              通过钱包访问主网
+            </>
+          ) : (
+            <>
+              <ShieldCheck />
+              浏览器本地计算
+            </>
+          )}
         </div>
       </aside>
       <main>
         <Suspense fallback={<p>加载中…</p>}>
-          <tool.Page onSession={setHasWallet} />
+          <tool.Page onSession={setGuarded} />
         </Suspense>
       </main>
     </>

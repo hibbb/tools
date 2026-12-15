@@ -1,6 +1,9 @@
 # Personal files and directories at any depth
 local.*
 
+# Local instructions for AI coding assistants
+/AGENTS.md
+
 # Standalone reference repositories
 /idena-dev-tools/
 /web3-type-converter/

@@ -1,5 +1,8 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import vercel from './vercel.json' with { type: 'json' }
+
+const globalHeaders = vercel.headers.find((rule) => rule.source === '/(.*)')!
 
 export default defineConfig({
   plugins: [react()],
@@ -18,11 +21,6 @@ export default defineConfig({
   base: './',
   worker: { format: 'es' },
   preview: {
-    headers: {
-      'Content-Security-Policy':
-        "default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-      'Referrer-Policy': 'no-referrer',
-      'X-Content-Type-Options': 'nosniff',
-    },
+    headers: Object.fromEntries(globalHeaders.headers.map(({ key, value }) => [key, value])),
   },
 })

@@ -1,0 +1,189 @@
+.panel {
+  max-width: 640px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #222;
+}
+.actions,
+.address,
+.amount,
+.token,
+.link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.actions > button {
+  flex: 1;
+  white-space: nowrap;
+}
+.actions > button:first-child:not(:only-child):not([aria-haspopup]) {
+  flex: 0 0 auto;
+  align-self: stretch;
+}
+.address {
+  color: #555;
+  justify-content: space-between;
+  margin-top: -10px;
+}
+.hint,
+.asset,
+.info,
+.note {
+  font-size: 13px;
+  color: var(--muted);
+}
+.asset {
+  background: #f7f7f7;
+  padding: 12px 20px 24px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.asset span + span,
+.asset label + span {
+  text-align: right;
+}
+.amount {
+  margin-top: 9px;
+  justify-content: space-between;
+  font-size: 28px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: #161616;
+}
+.amount input {
+  background: transparent;
+  width: 100%;
+  padding: 0;
+  border: 0;
+}
+.amount input:disabled {
+  opacity: 1;
+}
+.amount output {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #525252;
+  user-select: all;
+}
+.token {
+  font-size: 17px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.token svg {
+  width: 30px;
+}
+.flip {
+  display: flex;
+  position: relative;
+  margin: -17px auto;
+  z-index: 1;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  background: white;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 3px #0001;
+}
+.info {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+.info code,
+.info a {
+  color: #222;
+  justify-self: end;
+  text-align: right;
+}
+.link {
+  color: #333;
+  text-decoration: none;
+  min-width: 0;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.link svg {
+  width: 14px;
+}
+.note {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.receipt {
+  padding: 14px;
+  background: #f5f5f5;
+  border-radius: 8px;
+  line-height: 1.8;
+}
+.receipt a {
+  margin-top: 6px;
+}
+.spin {
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 570px) {
+  .panel {
+    padding: 15px;
+    gap: 12px;
+  }
+  .panel h2 {
+    font-size: 15px;
+  }
+  .asset {
+    padding: 10px 13px 22px;
+  }
+  .amount {
+    font-size: 21px;
+  }
+  .token {
+    font-size: 15px;
+    gap: 5px;
+  }
+  .token svg {
+    width: 24px;
+  }
+  .info {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .info code,
+  .info a {
+    justify-self: start;
+    text-align: left;
+  }
+  .info span:not(:first-child) {
+    margin-top: 7px;
+  }
+}
+
+.wallet {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wallet bdi {
+  font-size: 13px;
+  font-weight: 600;
+  color: #222;
+}
