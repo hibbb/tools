@@ -1,0 +1,17 @@
+# Personal files and directories at any depth
+local.*
+
+# Standalone reference repositories
+/idena-dev-tools/
+/web3-type-converter/
+
+.DS_Store
+
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.env
+.env.*

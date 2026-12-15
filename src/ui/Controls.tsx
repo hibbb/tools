@@ -1,0 +1,101 @@
+import { useRef, useState, useEffect, type ReactNode } from 'react'
+import { Check, Copy, BookOpen, X, ChevronDown } from 'lucide-react'
+
+export function Header({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string
+  subtitle: string
+  children: ReactNode
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  return (
+    <header>
+      <h1>{title}</h1>
+      <button className="quiet" onClick={() => dialog.current?.showModal()}>
+        <BookOpen />
+        使用说明
+      </button>
+      <p>{subtitle}</p>
+      <dialog ref={dialog} aria-label="使用说明">
+        <div className="row">
+          <h2>{title}</h2>
+          <button className="icon" aria-label="关闭" onClick={() => dialog.current?.close()}>
+            <X />
+          </button>
+        </div>
+        {children}
+      </dialog>
+    </header>
+  )
+}
+
+export function CopyButton({
+  value,
+  label = '复制',
+  compact = false,
+}: {
+  value: string
+  label?: string
+  compact?: boolean
+}) {
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    setMessage('')
+  }, [value])
+  useEffect(() => {
+    if (!message) return
+    const timer = setTimeout(() => setMessage(''), 2200)
+    return () => clearTimeout(timer)
+  }, [message])
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value)
+      setMessage('已复制')
+    } catch {
+      setMessage('复制失败，请手动选择')
+    }
+  }
+  return (
+    <span className="copy">
+      <button
+        type="button"
+        className={compact ? 'icon' : 'quiet'}
+        title={label}
+        aria-label={label}
+        onClick={copy}
+      >
+        {message === '已复制' ? <Check /> : <Copy />}
+        {!compact && label}
+      </button>
+      <span role="status">{message}</span>
+    </span>
+  )
+}
+
+export function Select({
+  name,
+  value,
+  options,
+  onChange,
+}: {
+  name: string
+  value: string
+  options: ReadonlyArray<readonly [string, string]>
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="select">
+      <select aria-label={name} value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map(([id, label]) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown />
+    </div>
+  )
+}
