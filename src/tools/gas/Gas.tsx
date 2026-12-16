@@ -2,8 +2,7 @@ import { useState } from 'react'
 import { formatUnits } from 'viem'
 import { Header } from '../../ui/Controls'
 import { css, Result, Workbench, Notice } from '../../ui/Workbench'
-import { Mainnet } from '../../chain/Mainnet'
-import { readFees } from './fees'
+import { GasSource } from './GasSource'
 import styles from './Gas.module.css'
 
 const gwei = (n: bigint) => formatUnits(n, 9)
@@ -30,21 +29,17 @@ export default function Gas() {
           优先费，再对各档取中位数，向下取整到 Wei。
         </p>
         <p>
-          参考单价为下一块基础费加优先费。节点不支持历史查询时，使用当前基础费与节点报价。各档仅供比较，不保证成交时间，估算不含
+          参考单价为下一块基础费加优先费。钱包节点不支持历史查询时，使用当前基础费与节点报价。各档仅供比较，不保证成交时间，估算不含
           Blob 费用。
         </p>
       </Header>
       <Workbench>
-        <Mainnet
-          identity="gas"
-          query={readFees}
-          action="刷新 Gas"
-          poll
+        <GasSource
           placeholder={
             <>
               <section>
                 <h2>基础费趋势</h2>
-                <p>选择钱包节点并刷新 Gas 后，这里将显示最近区块的基础费及优先费报价。</p>
+                <p>查询成功后显示最近区块的基础费与优先费报价。</p>
               </section>
               {usage}
             </>
@@ -116,7 +111,7 @@ export default function Gas() {
               </>
             )
           }}
-        </Mainnet>
+        </GasSource>
       </Workbench>
     </>
   )

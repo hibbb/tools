@@ -101,7 +101,7 @@ test('手机导航访问五个工具，无溢出或外部请求', async ({ page 
       external.push(r.resourceType())
   })
   await page.setViewportSize({ width: 360, height: 640 })
-  await page.goto('/')
+  await page.goto('/#/type-converter')
   for (const name of ['地址工具', 'Ethereum 单位转换', '时间戳转换', '哈希计算', 'ABI 编解码']) {
     await button(page, '工具导航').click()
     await page.getByRole('link', { name }).click()

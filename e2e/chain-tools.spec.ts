@@ -75,11 +75,14 @@ async function openReader(page: Page, tool: string) {
     { one, forward, reverse },
   )
   await page.goto(tool ? '/#/' + tool : '/')
+  if (tool === 'gas' || tool === 'ens') await button(page, '钱包节点').click()
   await button(page, '选择钱包节点').click()
   await page.getByRole('button', { name: /浏览器默认钱包/ }).click()
   expect(await page.evaluate(() => window.readerTest.calls)).toEqual([])
 }
-test.beforeEach(async ({ page }) => {
+const publicRpc = 'https://ethereum-rpc.publicnode.com/**'
+test.beforeEach(async ({ page, context }) => {
+  await context.route(publicRpc, (route) => route.abort())
   await page.setViewportSize({ width: 360, height: 760 })
 })
 test.afterEach(async ({ page }) => {
@@ -197,18 +200,56 @@ test('Gas 自动刷新仅在启用后运行，离开页面即停止', async ({ p
 })
 
 test('首页默认显示 Gas Tracker，用量在图表和费用之间', async ({ page }) => {
-  await openReader(page, '')
+  const requests: unknown[] = []
+  await page.context().route(publicRpc, async (route) => {
+    const headers = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': 'content-type',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ headers, status: 204 })
+    requests.push(route.request().postDataJSON())
+    await route.fulfill({
+      headers,
+      json: [
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          result: {
+            oldestBlock: '0x10',
+            baseFeePerGas: Array(13).fill('0x3b9aca00'),
+            reward: Array(12).fill(['0x0', '0x1', '0x2']),
+          },
+        },
+        { jsonrpc: '2.0', id: 1, result: requests.length === 1 ? '0x1' : '0x5' },
+      ],
+    })
+  })
+  await page.goto('/')
   await expect(page).toHaveURL(/#\/gas$/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gas Tracker')
-  await button(page, '刷新 Gas').click()
   await expect(page.getByText('中 · P50')).toBeVisible()
+  await expect(page.locator('[aria-label="历史基础费"] > div')).toHaveCount(12)
+  await expect(page.getByText(/区块 #27 · 查询于/)).toBeVisible()
+  expect(requests).toEqual([
+    [
+      { jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] },
+      { jsonrpc: '2.0', id: 2, method: 'eth_feeHistory', params: ['0xc', 'latest', [10, 50, 90]] },
+    ],
+  ])
   const chart = await page.locator('[aria-label="历史基础费"]').boundingBox()
   const usage = await box(page, 'Gas 用量').boundingBox()
   const fees = await page.getByText('低 · P10').boundingBox()
   expect(chart!.y + chart!.height).toBeLessThan(usage!.y)
   expect(usage!.y + usage!.height).toBeLessThan(fees!.y)
+  await button(page, '刷新 Gas').click()
+  await expect(page.getByRole('alert')).toContainText('公共节点查询失败')
+  await expect(page.getByText('中 · P50')).toHaveCount(0)
+  await expect(page.locator('[aria-label="历史基础费"]')).toHaveCount(0)
+  await button(page, '钱包节点').click()
+  await expect(button(page, '选择钱包节点')).toBeVisible()
 })
-test('Resolvio 按需查询，切换来源或修改输入后清空记录', async ({ page, context }) => {
+test('ENS 默认使用 Resolvio，按需查询，切换来源或修改输入后清空记录', async ({ page, context }) => {
   const urls: string[] = []
   const name = 'example.eth'
   const profile = {
@@ -232,8 +273,7 @@ test('Resolvio 按需查询，切换来源或修改输入后清空记录', async
   })
   const response = await page.goto('/#/ens')
   expect(response?.headers()['content-security-policy']).toContain("connect-src 'none'")
-  await expect(button(page, '钱包节点')).toHaveAttribute('aria-pressed', 'true')
-  await button(page, 'Resolvio').click()
+  await expect(button(page, 'Resolvio')).toHaveAttribute('aria-pressed', 'true')
   const input = box(page, 'ENS 名称或地址')
   await input.fill('EXAMPLE.eth')
   await expect(page.getByText(name, { exact: true })).toBeVisible()
@@ -264,7 +304,6 @@ test('Resolvio 限流和响应名称异常均不产生可复制的旧数据', as
     await route.abort()
   })
   await page.goto('/#/ens')
-  await button(page, 'Resolvio').click()
   await box(page, 'ENS 名称或地址').fill('example.eth')
   await button(page, '解析地址').click()
   await expect(page.getByRole('alert')).toContainText('请求过于频繁')

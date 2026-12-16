@@ -1,6 +1,6 @@
 # Tools
 
-测试钱包、地址、转换与合约开发工具在浏览器本地计算。首页为 Gas Tracker。Gas、批量余额和 ENS 可通过浏览器钱包的 RPC 节点只读查询 Ethereum 主网。ENS 还可单独选择 Resolvio，无需钱包。ETH 包装与解包使用真实资产。
+测试钱包、地址、转换与合约开发工具在浏览器本地计算。首页 Gas Tracker 自动通过 PublicNode 查询主网费用。Gas、批量余额和 ENS 可通过浏览器钱包的 RPC 节点只读查询 Ethereum 主网。ENS 默认使用 Resolvio，无需钱包。ETH 包装与解包使用真实资产。
 
 **测试钱包仅供开发测试。** 生成的密钥也能控制主网资产，请勿转入真实资金。浏览器扩展、屏幕共享及系统剪贴板可能接触已显示或复制的内容。应用不持久化钱包，离开钱包页、刷新或清空后无法从应用找回。
 
@@ -49,7 +49,29 @@ pnpm dev
 - 可粘贴或导入 UTF-8 JSON ABI 文件（上限 256 KiB）。按完整签名选择函数或事件。参数用 JSON 数组，元组按成员顺序写成数组，大整数用带双引号的十进制字符串。解码要求与标准 ABI 重新编码后的字节完全相同。[Packed 编码](https://docs.soliditylang.org/en/latest/abi-spec.html#non-standard-packed-mode)仅提供编码，暂不支持元组、嵌套数组及动态字节串或字符串的数组。
 - 文件哈希通过 Worker 按 1 MiB 分块计算，可取消。时间戳按浏览器本地时区或 UTC 显示，支持 Unix 纪元至 UTC 9999 年底，按天加减时每天固定 24 小时。
 
+### 换算社区活动时间
+
+在 `#/timestamp` 的「输入时间」里直接粘贴包含完整日期和时区的公告时间，或者选择「活动时间」，先选公告时区，再填写日期和时间。未写时区时按选择框中的时区处理。页面突出显示北京时间、星期及跨日情况。展开「全部 15 个时区」可查看各地代表城市、当日缩写、UTC 偏移与夏令时状态。点击城市保留同一时刻，改选公告时区则保留输入的日期与时间。
+
+| 可粘贴的时间 | 预期结果 |
+| --- | --- |
+| `2026-07-10 9:00 PM ET` | 纽约夏令时 EDT，北京次日 09:00 |
+| `Jan 10, 2026 9 PM ET` | 纽约标准时 EST，北京次日 10:00 |
+| `2026-07-10 21:00 EST` | 按固定 UTC−05:00 换算，并提示纽约当天使用 EDT。可点击「改用纽约」比较 |
+| `2026-07-10 21:00 CST` | 先确认缩写含义，再显示结果 |
+| `2026-03-08 02:30 ET` | 当地时钟拨快，提示时间不存在 |
+| `2026-11-01 01:30 ET` | 时钟回拨，先选择 EDT 或 EST 对应的那一次 |
+| `2026-07-10T09:30:00+05:30` | 北京当日 12:00 |
+
+城市规则由浏览器的 [IANA 时区数据](https://www.iana.org/time-zones)提供，按活动日期计算。请保持系统和浏览器更新。城市时间复制为带 UTC 偏移的 ISO 8601 字符串。要核对两份公告是否指向同一时刻，选择「时间差」，在结束时间中填入另一份完整的时间和时区，检查总秒数是否为零。
+
 ## 主网只读查询
+
+### Gas 公共节点
+
+打开首页或切回「公共节点」时，浏览器自动向 [PublicNode](https://ethereum.publicnode.com/) 的 `https://ethereum-rpc.publicnode.com/` 发送一次批量请求，查询 `eth_chainId` 和最新 12 个区块的 `eth_feeHistory`。服务商可见 IP，不发送钱包地址、Gas 用量或其他工具的输入。页面标注的是本地查询时间，区块高度以节点返回为准。
+
+共享接口免密钥，有速率限制。超时、链 ID 错误或数据不完整时清除报价并停止轮询。可点击「刷新 Gas」重试或选择「钱包节点」。公共节点仅用于 Gas Tracker，不参与交易。
 
 ### 钱包节点
 
@@ -59,21 +81,21 @@ pnpm dev
 
 | 工具 | 操作与预期 |
 | --- | --- |
-| Gas Tracker `#/gas` | 从首页选择钱包节点并点击「刷新 Gas」，检查基础费和三档优先费。修改柱状图下方的 Gas 用量，ETH 费用随之变化。勾选自动刷新后，每 15 秒查询一次，切至后台暂停。 |
+| Gas Tracker `#/gas` | 打开首页直接查看基础费趋势，或选择「钱包节点」并点击「刷新 Gas」，检查基础费和三档优先费。修改柱状图下方的 Gas 用量，ETH 费用随之变化。勾选自动刷新后，每 15 秒查询一次，切至后台暂停。 |
 | 批量余额查询 `#/balances` | 输入两个公开地址，再重复其中一个。应显示两个去重后的地址。切到 ERC-20，输入主网 WETH 地址 `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2` 查询，预期精度为 18。 |
-| ENS 查询 `#/ens` | 输入 `VITALIK.eth` 观察本地规范化名称与 Namehash。解析 ETH 地址后将其粘回输入框反查。仅在正向核对通过时显示主名称。 |
+| ENS 查询 `#/ens` | 切换到「钱包节点」，输入 `VITALIK.eth` 观察本地规范化名称与 Namehash。解析 ETH 地址后将其粘回输入框反查。仅在正向核对通过时显示主名称。 |
 
-- Gas Tracker 根据 [eth_feeHistory](https://viem.sh/docs/actions/public/getFeeHistory) 返回的最近最多 12 个区块，取各区块 P10、P50 和 P90 优先费的中位数，加下一块基础费。历史请求失败时改用节点当前的优先费或 Gas 单价，并在页面标明来源。费用仅估算执行 Gas，不含 Blob 费用。
+- Gas Tracker 根据 [eth_feeHistory](https://viem.sh/docs/actions/public/getFeeHistory) 返回的最近最多 12 个区块，取各区块 P10、P50 和 P90 优先费的中位数，加下一块基础费。钱包节点历史请求失败时改用节点当前的优先费或 Gas 单价，并在页面标明来源。费用仅估算执行 Gas，不含 Blob 费用。
 - 批量余额支持每批最多 100 个不同地址，同时最多查询 4 个。在同一区块读取 ETH 或单个 [ERC-20](https://eips.ethereum.org/EIPS/eip-20) 的余额。读取不到 decimals 时显示原始整数。失败项不计入成功小计，可复制当前列表为制表符分隔文本。
-- ENS 默认使用钱包节点。通过 [Universal Resolver](https://docs.ens.domains/resolvers/universal/) 读取 ETH 记录及主名称，并对[反向解析结果做正向核对](https://docs.ens.domains/resolution/)。在同一区块通过 Multicall3 批量读取附加记录。内容哈希和非 EVM 地址按原始 Hex 展示。未启用外部 CCIP Read 网关，依赖链下记录的名称可能无法查询。
+- ENS 可手动切换到钱包节点，通过 [Universal Resolver](https://docs.ens.domains/resolvers/universal/) 读取 ETH 记录及主名称，并对[反向解析结果做正向核对](https://docs.ens.domains/resolution/)。在同一区块通过 Multicall3 批量读取附加记录。内容哈希和非 EVM 地址按原始 Hex 展示。未启用外部 CCIP Read 网关，依赖链下记录的名称可能无法查询。
 
-### ENS 的第二种来源
+### ENS 默认来源 Resolvio
 
-打开 `#/ens`，选择「Resolvio」，输入 `vitalik.eth` 并点击「解析地址」。将返回的 ETH 地址填回输入框，点击「反查主名称」即可核对反查资料。切换来源或修改输入后应立即清除上一次的结果。
+打开 `#/ens`，直接输入 `vitalik.eth` 并点击「解析地址」。将返回的 ETH 地址填回输入框，点击「反查主名称」即可核对反查资料。切换来源或修改输入后应立即清除上一次的结果。
 
-- [Resolvio](https://www.resolvio.xyz/) 提供[无需密钥的公共接口](https://docs.namespace.ninja/user-guide/resolvio)。只有明确选择后点击查询，才会向 `api.resolvio.xyz` 发送规范化名称或地址。正查使用 `/ens/v2/profile/:name`，反查使用 `/ens/v2/reverse/:address/profile`。第三方可看到查询内容和请求 IP，响应可能来自缓存。反查会核对服务返回的名称和 ETH 地址是否匹配，但不代表独立的链上验证。
+- [Resolvio](https://www.resolvio.xyz/) 提供[无需密钥的公共接口](https://docs.namespace.ninja/user-guide/resolvio)。使用 Resolvio 时，只有点击查询，才会向 `api.resolvio.xyz` 发送规范化名称或地址。正查使用 `/ens/v2/profile/:name`，反查使用 `/ens/v2/reverse/:address/profile`。第三方可看到查询内容和请求 IP，响应可能来自缓存。反查会核对服务返回的名称和 ETH 地址是否匹配，但不代表独立的链上验证。
 - 两个来源均可一次查询 ETH、Base、Arbitrum、Optimism、Polygon、Celo、Bitcoin、Solana 地址、内容哈希和 12 个常用文本键，包括头像、简介、网站、邮箱、社交账号等。仅展示实际返回的记录，不枚举自定义键。头像和链接以纯文本呈现。失败时不会自动改用另一来源。
-- 生产预览和 Vercel 上，主页面和其他 Worker 继续使用 `connect-src 'none'`。单独为 `assets/resolvio.worker-*.js` 允许访问 `https://api.resolvio.xyz/ens/v2/`。其他托管环境需同步配置这条响应头规则。
+- 生产预览和 Vercel 上，主页面和本地计算 Worker 使用 `connect-src 'none'`。仅允许 `assets/resolvio.worker-*.js` 访问 `https://api.resolvio.xyz/ens/v2/`，`assets/gas.worker-*.js` 访问 `https://ethereum-rpc.publicnode.com`。其他托管环境需同步配置这些响应头规则。
 
 ## 浏览器钱包连接
 

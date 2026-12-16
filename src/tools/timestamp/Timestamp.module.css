@@ -1,0 +1,131 @@
+.beijing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: 9px;
+  background: #f5f5f5;
+  padding: 14px 16px;
+}
+.caption,
+.row small,
+.offset {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.date {
+  font-size: 15px;
+  margin-top: 4px;
+}
+.date b,
+.local strong {
+  font: 600 17px/1.45 var(--mono);
+  white-space: nowrap;
+}
+.date b {
+  font-size: 22px;
+  letter-spacing: -0.6px;
+  margin-left: 8px;
+}
+.badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #252525;
+  color: white;
+  font-size: 11px;
+  white-space: nowrap;
+  vertical-align: 2px;
+}
+.world.world {
+  gap: 9px;
+}
+.row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1.2fr 32px;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.row:last-child {
+  padding-bottom: 0;
+}
+.city {
+  padding: 0;
+  gap: 4px;
+  line-height: 1.8;
+  font-weight: 550;
+  text-align: left;
+}
+.city:hover {
+  text-decoration: underline;
+}
+.city svg {
+  width: 13px;
+  height: 13px;
+  color: #777;
+}
+.offset {
+  font: 13px var(--mono);
+}
+.clarify {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.clarify > p,
+.clarify > [role='alert'] {
+  flex-basis: 100%;
+}
+.clarify button {
+  border: 1px solid var(--line);
+  font-size: 13px;
+  padding: 8px 10px;
+}
+@media (max-width: 580px) {
+  .row {
+    grid-template-columns: 1fr 1fr 32px;
+    gap: 3px 7px;
+  }
+  .row > div:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .offset {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: 12px;
+  }
+  .local {
+    grid-column: 2;
+    grid-row: 1/3;
+  }
+  .row > :last-child {
+    grid-column: 3;
+    grid-row: 1/3;
+  }
+  .date > span:first-child {
+    display: block;
+  }
+  .date b {
+    margin: 2px 0 0;
+    display: inline-block;
+  }
+  .beijing {
+    padding: 12px;
+  }
+  .local strong {
+    font-size: 15px;
+  }
+  .city {
+    font-size: 13px;
+  }
+}
+.clarify button[aria-pressed='true'] {
+  background: #222;
+  color: white;
+}

@@ -185,7 +185,11 @@ function App() {
           {tool.id === 'weth' || tool.group === '链上查询' ? (
             <>
               <Network />
-              {tool.id === 'ens' ? 'ENS 只读查询' : '通过钱包访问主网'}
+              {tool.id === 'ens'
+                ? 'ENS 只读查询'
+                : tool.id === 'gas'
+                  ? '主网 Gas 只读查询'
+                  : '通过钱包访问主网'}
             </>
           ) : (
             <>

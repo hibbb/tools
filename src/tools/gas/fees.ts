@@ -50,3 +50,21 @@ export const readFees: Query<Prices> = async (read, block, signal) => {
   }
   return prices(raw, block.number, base)
 }
+
+// JSON-RPC 批量响应不保证顺序，按请求 ID 匹配。
+export function publicFees(batch: unknown) {
+  if (!Array.isArray(batch) || batch.length !== 2) throw new QueryError('公共节点响应异常。')
+  function result(id: number) {
+    const item = (batch as unknown[]).find((x) => (x as { id?: number })?.id === id) as
+      { jsonrpc?: string; result?: unknown; error?: unknown } | undefined
+    if (item?.jsonrpc !== '2.0' || item.error || !item.result)
+      throw new QueryError('公共节点查询失败。')
+    return item.result
+  }
+  if (quantity(result(1)) !== 1n) throw new QueryError('公共节点网络错误。')
+  const raw = result(2) as { oldestBlock?: unknown; baseFeePerGas?: unknown }
+  const fees = raw.baseFeePerGas
+  if (!Array.isArray(fees) || fees.length !== 13) throw new QueryError('基础费历史不完整。')
+  const number = quantity(raw.oldestBlock) + 11n
+  return { number, value: prices(raw, number, quantity(fees.at(-2))) }
+}

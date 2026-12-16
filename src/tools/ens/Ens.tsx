@@ -121,20 +121,19 @@ function Remote({ input, disabled, action }: { input: string; disabled: boolean;
 
 export default function Ens() {
   const [input, setInput] = useState('')
-  const [source, setSource] = useState<'wallet' | 'resolvio'>('wallet')
+  const [source, setSource] = useState<'resolvio' | 'wallet'>('resolvio')
   const { value, error } = input.trim() ? attempt(() => target(input)) : {}
   const action = value?.address ? '反查主名称' : '解析地址'
   return (
     <>
       <Header title="ENS 查询" subtitle="一次查询 ETH 地址、多链地址、内容哈希和常用文本记录。">
         <p>
-          名称按 ENSIP-15 在本地规范化。默认使用钱包节点，在 Ethereum
-          主网同一区块核对正反向记录，不访问外部 CCIP Read 网关。非 EVM 地址和内容哈希以原始 Hex
-          显示。
+          名称按 ENSIP-15 在本地规范化。默认使用 Resolvio，无需钱包。反查时核对第三方资料中的 ETH
+          地址。
         </p>
         <p>
-          Resolvio 使用第三方资料接口，反查时核对资料中的 ETH
-          地址。两种方式互相独立，查询失败不会自动切换来源。
+          切换到钱包节点后，在 Ethereum 主网同一区块核对正反向记录，不访问外部 CCIP Read 网关。非
+          EVM 地址和内容哈希以原始 Hex 显示。查询失败不会自动切换来源。
         </p>
         <p>
           查询范围为 ETH、Base、Arbitrum、Optimism、Polygon、Celo、Bitcoin、Solana 及 12
@@ -145,8 +144,8 @@ export default function Ens() {
         <Modes
           label="查询来源"
           options={[
-            ['wallet', '钱包节点'],
             ['resolvio', 'Resolvio'],
+            ['wallet', '钱包节点'],
           ]}
           value={source}
           onChange={setSource}

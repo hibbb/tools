@@ -1,14 +1,20 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type ClipboardEvent } from 'react'
 import { Header, Select } from '../../ui/Controls'
 import { css, Modes, Result, Notice, Workbench } from '../../ui/Workbench'
 import { parseTime, checked, showTime, duration, type Format } from './time'
 
+import { BeijingTime, WorldTimes, ZoneSelect, Clarify } from './WorldTimes'
+import { utc, eventTime, wallText, offsetText, describe, type Zone, type EventTime } from './zones'
+import { attempt } from '../../chain/inputs'
+
+type InputFormat = Format | 'event'
 const formats = [
   ['s', 'Unix 秒'],
   ['ms', 'Unix 毫秒'],
   ['local', '本地时间'],
   ['utc', 'UTC'],
 ] as const
+const modes = [...formats, ['event', '活动时间']] as const
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 function now() {
   return Math.floor(Date.now() / 1000) * 1000
@@ -55,74 +61,162 @@ function Clock({ target, useNow }: { target?: number; useNow: (ms: number) => vo
     </section>
   )
 }
+function display(ms: number, format: InputFormat, source: Zone) {
+  return format === 'event' ? wallText(describe(ms, source).wall) : showTime(ms, format)
+}
+function read(raw: string, format: InputFormat, source: Zone, choice?: number): EventTime {
+  if (format === 'event') return eventTime(raw, source, choice)
+  const parsed = raw.trim() ? attempt(() => parseTime(raw, format)) : {}
+  return { zone: utc, ms: parsed.value, error: parsed.error }
+}
+
 export default function Timestamp() {
-  const [format, setFormat] = useState<Format>('s')
+  const [format, setFormat] = useState<InputFormat>('s')
+  const [selected, setSelected] = useState<Zone>(utc)
   const [value, setValue] = useState(() => showTime(now(), 's'))
+  const [choice, setChoice] = useState<number>()
   const [mode, setMode] = useState<'offset' | 'diff'>('offset')
   const [amount, setAmount] = useState('1'),
     [unit, setUnit] = useState('86400')
   const [end, setEnd] = useState('')
-  let time: number | undefined, result: number | undefined, error, mathError
-  try {
-    if (value.trim()) time = parseTime(value, format)
-  } catch (e) {
-    error = (e as Error).message
+  const [endChoice, setEndChoice] = useState<number>()
+  const event = read(value, format, selected, choice)
+  const time = event.ms
+  const source = event.zone
+  const localInfo =
+    time !== undefined && format === 'event' && source.summer ? describe(time, source) : undefined
+  const finish = read(end, format, source, endChoice)
+  const base =
+    time === undefined
+      ? undefined
+      : (event.wall ??
+        (format === 'local' ? time - new Date(time).getTimezoneOffset() * 60000 : time))
+  const math = attempt(() => {
+    if (time === undefined) return
+    if (mode === 'diff') return finish.ms
+    if (!amount) return
+    if (!/^[+-]?\d{1,12}$/.test(amount)) throw Error('请输入整数，用负数表示减去。')
+    return checked(time + Number(amount) * Number(unit) * 1000)
+  })
+  const result = math.value
+  function useTime(ms: number) {
+    setValue(display(ms, format, source))
+    setChoice(ms)
+    if (format === 'event') setSelected(source)
   }
-  try {
-    if (time !== undefined) {
-      if (mode === 'diff') {
-        if (end.trim()) result = parseTime(end, format)
-      } else if (amount) {
-        if (!/^[+-]?\d{1,12}$/.test(amount)) throw Error('请输入整数，用负数表示减去。')
-        result = checked(time + Number(amount) * Number(unit) * 1000)
-      }
-    }
-  } catch (e) {
-    mathError = (e as Error).message
-  }
-  function changeFormat(next: Format) {
-    if (next === format) return
+  function changeFormat(next: InputFormat, to = format === 'event' ? source : selected) {
+    if (next === format && next !== 'event') return
     setFormat(next)
-    setValue(time === undefined ? '' : showTime(time, next))
-    if (end) {
-      try {
-        setEnd(showTime(parseTime(end, format), next))
-      } catch {
-        setEnd('')
-      }
-    }
+    setSelected(to)
+    setChoice(time)
+    setValue(time === undefined ? '' : display(time, next, to))
+    setEndChoice(finish.ms)
+    setEnd(finish.ms === undefined ? '' : display(finish.ms, next, to))
   }
+  function chooseZone(z: Zone) {
+    setSelected(z)
+    if (event.wall !== undefined) setValue(wallText(event.wall))
+    setChoice(undefined)
+    setEndChoice(undefined)
+  }
+  function paste(e: ClipboardEvent<HTMLInputElement>) {
+    const raw = e.clipboardData.getData('text').trim()
+    if (format === 'event') return
+    const parsed = eventTime(raw, utc)
+    if (parsed.wall === undefined) return
+    if (
+      format !== 's' &&
+      format !== 'ms' &&
+      !/(?:Z|[a-z]{2,}|(?:UTC|GMT)[+-]\d{1,2}|[+-]\d\d:?\d\d|北京时间|\))$/i.test(raw)
+    )
+      return
+    e.preventDefault()
+    changeFormat('event', utc)
+    setValue(raw)
+    setChoice(undefined)
+  }
+  const table = time !== undefined && base !== undefined && (
+    <WorldTimes
+      ms={time}
+      base={base}
+      source={format === 'event' ? source.id : undefined}
+      select={(z) => changeFormat('event', z)}
+    />
+  )
   return (
     <>
-      <Header title="时间戳转换" subtitle="在 Unix 秒、毫秒、UTC 与本地时间之间换算。">
+      <Header
+        title="时间戳转换"
+        subtitle="换算 Unix 时间戳，或粘贴活动时间查看北京和各地的日期与时间。"
+      >
         <p>
-          时间戳可使用十进制或 0x 十六进制。日期示例为 2026-01-01
-          00:00:00.000。本地时区取自浏览器，夏令时回拨时，未注明偏移的重复时间取较早一次。
+          活动时间支持 2026-07-10 21:00 ET、Jul 10, 2026 9:00 PM PT 和 2026-07-10T21:00:00+05:30
+          等写法。请包含年份和日期。未写时区时使用所选公告时区。
         </p>
         <p>
-          支持从 Unix 纪元至 UTC 9999 年底，精确到毫秒。按固定时长加减，一天为 24
-          小时。倒计时以输入时间为目标，按设备时钟每秒刷新。
+          ET、PT 等按城市和活动日期自动切换夏令时。EST、EDT
+          等明确缩写按固定偏移处理。修改公告时区时，输入的日期和时间保持不变。点击城市时，同一时刻会换算到当地。复制城市时间时会附带
+          UTC 偏移。
+        </p>
+        <p>
+          时区数据来自浏览器。活动时间遇到回拨时需确认具体时刻。原有本地时间模式取较早一次，也可附带偏移。时间戳支持十进制和
+          0x 十六进制，从 Unix 纪元至 UTC 9999 年底，精确到毫秒。一天按 24 小时计算。
         </p>
       </Header>
       <Workbench>
-        <Clock target={time} useNow={(ms) => setValue(showTime(ms, format))} />
+        <Clock target={time} useNow={useTime} />
         <section>
-          <Modes value={format} options={formats} onChange={changeFormat} label="输入格式" />
+          <Modes
+            value={format}
+            options={modes}
+            onChange={(next) => {
+              if (next !== format) changeFormat(next)
+            }}
+            label="输入格式"
+          />
+          {format === 'event' && <ZoneSelect event={event} onChange={chooseZone} />}
           <label>
             输入时间
             <input
               value={value}
+              spellCheck={false}
+              autoComplete="off"
+              onPaste={paste}
               placeholder={
-                format === 's' || format === 'ms'
-                  ? '十进制或 0x 十六进制'
-                  : 'YYYY-MM-DD HH:mm:ss.SSS'
+                format === 'event'
+                  ? '2026-07-10 9:00 PM ET'
+                  : format === 's' || format === 'ms'
+                    ? '十进制、0x 十六进制或粘贴活动时间'
+                    : 'YYYY-MM-DD HH:mm:ss.SSS'
               }
-              onChange={(e) => setValue(e.target.value)}
+              onChange={(e) => {
+                if (format === 'event') setSelected(source)
+                setValue(e.target.value)
+                setChoice(undefined)
+              }}
             />
           </label>
-          <Notice message={error} />
-          <p>本地时区 · {zone}</p>
+          {format === 'event' ? (
+            <>
+              <Clarify event={event} choose={chooseZone} pick={setChoice} />
+              {localInfo ? (
+                <p>
+                  公告当地时间 · {localInfo.code} · UTC{offsetText(localInfo.offset)} ·{' '}
+                  {localInfo.summer ? '夏令时' : '标准时（冬令时）'}
+                </p>
+              ) : (
+                <p>可直接输入 2026-07-10 9:00 PM ET，或选好公告时区再填日期和时间。</p>
+              )}
+            </>
+          ) : (
+            <>
+              <Notice message={event.error} />
+              <p>本地时区 · {zone}</p>
+            </>
+          )}
+          {time !== undefined && base !== undefined && <BeijingTime ms={time} base={base} />}
         </section>
+        {format === 'event' && table}
         <TimeResults ms={time} />
         <section>
           <Modes
@@ -156,17 +250,50 @@ export default function Timestamp() {
             </div>
           ) : (
             <label>
-              结束时间（{formats.find(([k]) => k === format)?.[1]}）
-              <input value={end} onChange={(e) => setEnd(e.target.value)} />
+              结束时间（
+              {format === 'event'
+                ? '未注明时区时沿用公告时区'
+                : modes.find(([k]) => k === format)?.[1]}
+              ）
+              <input
+                value={end}
+                onChange={(e) => {
+                  setEnd(e.target.value)
+                  setEndChoice(undefined)
+                }}
+              />
             </label>
           )}
-          <Notice message={mathError} />
+          {mode === 'diff' && format === 'event' ? (
+            <Clarify
+              event={finish}
+              pick={setEndChoice}
+              choose={(z) => {
+                if (finish.wall !== undefined) {
+                  const candidate = eventTime(wallText(finish.wall), z)
+                  if (candidate.ms !== undefined)
+                    setEnd(
+                      wallText(finish.wall) + ' UTC' + offsetText(describe(candidate.ms, z).offset),
+                    )
+                  else setEnd(wallText(finish.wall) + ' ' + z.id)
+                  setEndChoice(undefined)
+                }
+              }}
+            />
+          ) : (
+            <Notice message={mode === 'diff' ? finish.error : math.error} />
+          )}
           {result !== undefined &&
             time !== undefined &&
             (mode === 'offset' ? (
               <div>
-                <Result label="计算结果" value={showTime(result, format)} />
-                <button className="quiet" onClick={() => setValue(showTime(result, format))}>
+                <Result
+                  label="计算结果"
+                  value={
+                    format === 'event' ? describe(result, source).iso : showTime(result, format)
+                  }
+                />
+                <button className="quiet" onClick={() => useTime(result)}>
                   用作输入时间
                 </button>
               </div>
@@ -177,6 +304,7 @@ export default function Timestamp() {
               </div>
             ))}
         </section>
+        {format !== 'event' && table}
       </Workbench>
     </>
   )
