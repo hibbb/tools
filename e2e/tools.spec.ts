@@ -12,7 +12,7 @@ test('钱包在本地生成，修改配置后无旧输出，切换账户时隐�
   page.on('request', (request) => requests.push(request.url()))
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.name))
-  await page.goto('/')
+  await page.goto('/#/ethereum-wallet')
   await expect(page.getByText('暂无账户')).toBeVisible()
   await page.getByLabel('生成数量', { exact: true }).fill('2')
   await button(page, '生成测试钱包').click()
@@ -65,7 +65,7 @@ test('钱包在本地生成，修改配置后无旧输出，切换账户时隐�
 })
 
 test('24 词和 20 个账户，清空后不能恢复秘密', async ({ page, browserName }) => {
-  await page.goto('/')
+  await page.goto('/#/ethereum-wallet')
   await button(page, '24 词').click()
   await button(page, '调整路径').click()
   await page.getByLabel('账户号', { exact: true }).fill('1')
@@ -118,7 +118,7 @@ test('转换器只加载必要资源，精确转换并处理无效输入', async
 
 test('取消重新生成保留当前选择，揭示的信息 30 秒后自动收起', async ({ page }) => {
   await page.clock.install()
-  await page.goto('/')
+  await page.goto('/#/ethereum-wallet')
   await button(page, '增加生成数量').click()
   await button(page, '生成测试钱包').click()
   const second = page.getByRole('button', { name: /^#1 / })
@@ -137,7 +137,7 @@ test('取消重新生成保留当前选择，揭示的信息 30 秒后自动收�
 
 test('Worker 不可用时不产生任何账户', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }))
-  await page.goto('/')
+  await page.goto('/#/ethereum-wallet')
   await button(page, '生成测试钱包').click()
   await expect(page.getByRole('alert')).toContainText('钱包计算失败')
   await expect(button(page, '复制地址')).toHaveCount(0)

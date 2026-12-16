@@ -1,0 +1,15 @@
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px 16px;
+  border-top: 1px solid var(--line);
+  padding: 13px 0;
+}
+.row code:last-child {
+  font-weight: 600;
+}
+.row strong {
+  font-size: 13px;
+}

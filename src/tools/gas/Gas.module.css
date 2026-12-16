@@ -1,0 +1,34 @@
+.chart {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+  height: 96px;
+  margin: 6px 0 10px;
+}
+.chart div {
+  background: #aaa;
+  border-radius: 4px 4px 0 0;
+  flex: 1;
+}
+.chart div:last-child,
+.chart div:hover {
+  background: #222;
+}
+.fee {
+  display: grid;
+  grid-template-columns: 90px 1fr minmax(0, 1.6fr);
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+}
+.fee + .fee {
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 940px) {
+  .fee {
+    grid-template-columns: 90px minmax(0, 1fr);
+  }
+  .fee > div:last-child {
+    grid-column: 1/-1;
+  }
+}

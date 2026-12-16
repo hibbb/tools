@@ -1,6 +1,6 @@
 # Tools
 
-除 ETH 包装与解包外，所有工具均在浏览器本地计算，无需连接钱包。ETH 包装与解包通过所选浏览器钱包及其 RPC 节点访问 Ethereum 主网，使用真实资产。
+测试钱包、地址、转换与合约开发工具在浏览器本地计算。首页为 Gas Tracker。Gas、批量余额和 ENS 可通过浏览器钱包的 RPC 节点只读查询 Ethereum 主网。ENS 还可单独选择 Resolvio，无需钱包。ETH 包装与解包使用真实资产。
 
 **测试钱包仅供开发测试。** 生成的密钥也能控制主网资产，请勿转入真实资金。浏览器扩展、屏幕共享及系统剪贴板可能接触已显示或复制的内容。应用不持久化钱包，离开钱包页、刷新或清空后无法从应用找回。
 
@@ -31,7 +31,7 @@ pnpm dev
 
 文本或字节转 bytes32 时右补零，整数转 uint256 时左补零。Hex 以完整字节表示。尾零可能是原始数据，默认保留。
 
-### 五个本地工具
+### 本地计算工具
 
 | 工具 | 操作 | 核对结果 |
 | --- | --- | --- |
@@ -40,10 +40,40 @@ pnpm dev
 | ABI 编解码 `#/abi` | 打开预填的 `transfer(address,uint256)`，切换到解码 | Selector 为 `0xa9059cbb`，参数末项为 `"42"`。修改选择器后应提示不匹配 |
 | 哈希计算 `#/hash` | 比较 UTF-8 的 `abc`、Hex 的 `0x616263` 和 Bytes 的 `97,98,99` | 三者得到的四项结果相同。SHA-256 以 `0xba7816bf` 开头。用内容相同且无换行的文件也可复核 |
 | 时间戳转换 `#/timestamp` | 在 Unix 秒输入 `0x1`，切换 UTC | 显示 `1970-01-01 00:00:01.000`，对应 `1000` 毫秒 |
+| CREATE2 地址计算器 `#/create2` | 点击「载入标准示例」，再切换到 Init Code Hash | 两次都应得到 [EIP-1014 示例 0](https://eips.ethereum.org/EIPS/eip-1014#examples) 的地址 `0x4D1A2e2bB4F88F0250f26Ffff098B0b30B26BF38` |
+| Merkle Tree 工具 `#/merkle` | 载入示例并生成树，选一行后点击「带入验证 →」 | Root 应以 `0x8a85cf89` 开头，证明验证通过。将示例证明替换为 `[]` 应提示失败 |
 
+- CREATE2 使用实际执行部署的工厂合约、最终 Salt 及含构造参数的初始化代码或其 Keccak-256。预测地址不代表可部署或地址未被占用。
+- Merkle Tree 支持 1 至 1,024 个唯一叶子。地址和地址加数量模式采用 [OpenZeppelin 标准树](https://github.com/OpenZeppelin/merkle-tree)的 ABI 双哈希规则，数量为 uint256 整数。预哈希模式直接使用 bytes32。均按叶子哈希排序，使用完全二叉树及排序配对。复制完整 JSON 可获取输入、叶子哈希与每个叶子的证明，格式为 Tools 自定义格式。
 - 金额用整数计算，范围为 uint256。Token 精度和 Gas 单价由用户填写。地址二维码仅包含校验和地址，批量提取会去重并统计校验失败的地址。
 - 可粘贴或导入 UTF-8 JSON ABI 文件（上限 256 KiB）。按完整签名选择函数或事件。参数用 JSON 数组，元组按成员顺序写成数组，大整数用带双引号的十进制字符串。解码要求与标准 ABI 重新编码后的字节完全相同。[Packed 编码](https://docs.soliditylang.org/en/latest/abi-spec.html#non-standard-packed-mode)仅提供编码，暂不支持元组、嵌套数组及动态字节串或字符串的数组。
 - 文件哈希通过 Worker 按 1 MiB 分块计算，可取消。时间戳按浏览器本地时区或 UTC 显示，支持 Unix 纪元至 UTC 9999 年底，按天加减时每天固定 24 小时。
+
+## 主网只读查询
+
+### 钱包节点
+
+在支持 EIP-6963 或 EIP-1193 的钱包浏览器中切到 Ethereum 主网。点击「选择钱包节点」后，再点击相应查询按钮。页面不请求账户授权、签名、交易或切链。钱包与 RPC 服务商能看到查询内容，服务商可关联同一批地址。部分扩展可能限制未授权读取，遇到这种情况可更换钱包节点。
+
+查询前后核对链 ID 与区块哈希。结果显示查询区块和时间，切换网络、修改查询目标或取消时停止使用原结果。已经送达节点的请求无法撤回。查询依赖节点提供的数据，不独立验证节点可信度。
+
+| 工具 | 操作与预期 |
+| --- | --- |
+| Gas Tracker `#/gas` | 从首页选择钱包节点并点击「刷新 Gas」，检查基础费和三档优先费。修改柱状图下方的 Gas 用量，ETH 费用随之变化。勾选自动刷新后，每 15 秒查询一次，切至后台暂停。 |
+| 批量余额查询 `#/balances` | 输入两个公开地址，再重复其中一个。应显示两个去重后的地址。切到 ERC-20，输入主网 WETH 地址 `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2` 查询，预期精度为 18。 |
+| ENS 查询 `#/ens` | 输入 `VITALIK.eth` 观察本地规范化名称与 Namehash。解析 ETH 地址后将其粘回输入框反查。仅在正向核对通过时显示主名称。 |
+
+- Gas Tracker 根据 [eth_feeHistory](https://viem.sh/docs/actions/public/getFeeHistory) 返回的最近最多 12 个区块，取各区块 P10、P50 和 P90 优先费的中位数，加下一块基础费。历史请求失败时改用节点当前的优先费或 Gas 单价，并在页面标明来源。费用仅估算执行 Gas，不含 Blob 费用。
+- 批量余额支持每批最多 100 个不同地址，同时最多查询 4 个。在同一区块读取 ETH 或单个 [ERC-20](https://eips.ethereum.org/EIPS/eip-20) 的余额。读取不到 decimals 时显示原始整数。失败项不计入成功小计，可复制当前列表为制表符分隔文本。
+- ENS 默认使用钱包节点。通过 [Universal Resolver](https://docs.ens.domains/resolvers/universal/) 读取 ETH 记录及主名称，并对[反向解析结果做正向核对](https://docs.ens.domains/resolution/)。在同一区块通过 Multicall3 批量读取附加记录。内容哈希和非 EVM 地址按原始 Hex 展示。未启用外部 CCIP Read 网关，依赖链下记录的名称可能无法查询。
+
+### ENS 的第二种来源
+
+打开 `#/ens`，选择「Resolvio」，输入 `vitalik.eth` 并点击「解析地址」。将返回的 ETH 地址填回输入框，点击「反查主名称」即可核对反查资料。切换来源或修改输入后应立即清除上一次的结果。
+
+- [Resolvio](https://www.resolvio.xyz/) 提供[无需密钥的公共接口](https://docs.namespace.ninja/user-guide/resolvio)。只有明确选择后点击查询，才会向 `api.resolvio.xyz` 发送规范化名称或地址。正查使用 `/ens/v2/profile/:name`，反查使用 `/ens/v2/reverse/:address/profile`。第三方可看到查询内容和请求 IP，响应可能来自缓存。反查会核对服务返回的名称和 ETH 地址是否匹配，但不代表独立的链上验证。
+- 两个来源均可一次查询 ETH、Base、Arbitrum、Optimism、Polygon、Celo、Bitcoin、Solana 地址、内容哈希和 12 个常用文本键，包括头像、简介、网站、邮箱、社交账号等。仅展示实际返回的记录，不枚举自定义键。头像和链接以纯文本呈现。失败时不会自动改用另一来源。
+- 生产预览和 Vercel 上，主页面和其他 Worker 继续使用 `connect-src 'none'`。单独为 `assets/resolvio.worker-*.js` 允许访问 `https://api.resolvio.xyz/ens/v2/`。其他托管环境需同步配置这条响应头规则。
 
 ## 浏览器钱包连接
 

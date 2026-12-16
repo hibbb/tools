@@ -25,8 +25,10 @@ function Icon({ wallet }: { wallet: WalletOption }) {
 export function WalletPicker({
   onSelect,
   disabled = false,
+  label = '连接钱包',
 }: {
   onSelect: (option: WalletOption) => void
+  label?: string
   disabled?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -45,7 +47,7 @@ export function WalletPicker({
     <>
       <button className="primary" disabled={disabled} onClick={show} aria-haspopup="dialog">
         <WalletIcon />
-        连接钱包
+        {label}
       </button>
       <dialog
         ref={dialog}
