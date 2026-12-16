@@ -1,0 +1,24 @@
+.qr {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.qr > div {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.qr code {
+  display: block;
+  margin-top: 10px;
+}
+.compare {
+  font: 15px/2 var(--mono);
+  white-space: nowrap;
+  overflow-x: auto;
+  letter-spacing: 0.04em;
+}
+.compare mark {
+  background: #222;
+  color: white;
+}

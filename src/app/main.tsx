@@ -1,23 +1,74 @@
-import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
+import { StrictMode, Suspense, Fragment, lazy, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowLeftRight, Layers, Network, Wallet, Menu, X, ShieldCheck } from 'lucide-react'
+import {
+  Clock3,
+  Scaling,
+  Fingerprint,
+  Braces,
+  Hash,
+  ArrowLeftRight,
+  Layers,
+  Network,
+  Wallet,
+  Menu,
+  X,
+  ShieldCheck,
+} from 'lucide-react'
 import mark from './mark.svg'
 import '../styles/base.css'
 
 const tools = [
   {
+    group: '钱包与账户',
     id: 'ethereum-wallet',
     title: 'Ethereum 测试钱包',
     icon: Wallet,
     Page: lazy(() => import('../tools/ethereum-wallet/Wallet')),
   },
   {
+    group: '钱包与账户',
+    id: 'addresses',
+    title: '地址工具',
+    icon: Fingerprint,
+    Page: lazy(() => import('../tools/addresses/Addresses')),
+  },
+  {
+    group: '数据转换',
     id: 'type-converter',
     title: 'Web3 类型转换',
     icon: ArrowLeftRight,
     Page: lazy(() => import('../tools/type-converter/Converter')),
   },
   {
+    group: '数据转换',
+    id: 'units',
+    title: 'Ethereum 单位转换',
+    icon: Scaling,
+    Page: lazy(() => import('../tools/units/Units')),
+  },
+  {
+    group: '数据转换',
+    id: 'timestamp',
+    title: '时间戳转换',
+    icon: Clock3,
+    Page: lazy(() => import('../tools/timestamp/Timestamp')),
+  },
+  {
+    group: '数据转换',
+    id: 'hash',
+    title: '哈希计算',
+    icon: Hash,
+    Page: lazy(() => import('../tools/hash/Hash')),
+  },
+  {
+    group: '合约开发',
+    id: 'abi',
+    title: 'ABI 编解码',
+    icon: Braces,
+    Page: lazy(() => import('../tools/abi/Abi')),
+  },
+  {
+    group: '链上交互',
     id: 'weth',
     title: 'ETH 包装与解包',
     icon: Layers,
@@ -50,6 +101,7 @@ function App() {
         return
       }
       if (currentTool() !== tool) setGuarded(false)
+      window.scrollTo(0, 0)
       setTool(currentTool())
       setOpen(false)
     }
@@ -75,17 +127,18 @@ function App() {
           </button>
         </div>
         <nav className={open ? 'open' : ''} aria-label="工具">
-          <div className="nav-title">工具箱</div>
-          {tools.map(({ id, title, icon: Icon }) => (
-            <a
-              key={id}
-              href={'#/' + id}
-              onClick={() => setOpen(false)}
-              aria-current={id === tool.id ? 'page' : undefined}
-            >
-              <Icon />
-              {title}
-            </a>
+          {tools.map(({ group, id, title, icon: Icon }, index) => (
+            <Fragment key={id}>
+              {tools[index - 1]?.group !== group && <div className="nav-title">{group}</div>}
+              <a
+                href={'#/' + id}
+                onClick={() => setOpen(false)}
+                aria-current={id === tool.id ? 'page' : undefined}
+              >
+                <Icon />
+                {title}
+              </a>
+            </Fragment>
           ))}
         </nav>
         <div className="privacy">
