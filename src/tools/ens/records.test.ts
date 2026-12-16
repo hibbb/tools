@@ -97,3 +97,44 @@ test('钱包附加记录在指定区块聚合查询，部分失败不影响其�
     content: toHex('test'),
   })
 })
+
+test('网络标识冲突和无效地址不会混入可复制的附加记录', () => {
+  const addresses = [
+    entry,
+    { ...entry, chain: 'op', coin: 2147492101 },
+    { ...entry, chain: 'op', coin: 2147483658 },
+    { ...entry, chain: 'btc', coin: 0, value: 'not a bitcoin address' },
+    { ...entry, chain: 'sol', coin: 501, value: '1'.repeat(31) },
+  ]
+  expect(readProfile({ ...profile, addresses }, name)).toMatchObject({
+    failed: 3,
+    address,
+    addresses: [{ label: 'Optimism', value: address }],
+  })
+})
+
+test('Bitcoin 主网 Base58Check、Bech32、Bech32m 和 Solana 地址格式', () => {
+  const sol = {
+    ...entry,
+    chain: 'sol',
+    coin: 501,
+    value: 'So11111111111111111111111111111111111111112',
+  }
+  for (const value of [
+    '1BoatSLRHtKNngkdXEeobR76b53LETtpyT',
+    'bc1q9g4z52329g4z52329g4z52329g4z52329g4z52329g4z52329g4q26gexc',
+    'bc1p9g4z52329g4z52329g4z52329g4z52329g4z52329g4z52329g4qqdgs7y',
+  ]) {
+    const btc = { ...entry, chain: 'btc', coin: 0, value }
+    expect(readProfile({ ...profile, addresses: [btc, sol] }, name).addresses).toEqual([
+      { label: 'Bitcoin', value },
+      { label: 'Solana', value: sol.value },
+    ])
+    expect(
+      readProfile(
+        { ...profile, addresses: [{ ...btc, value: value.slice(0, -1) + 'x' }, sol] },
+        name,
+      ).failed,
+    ).toBe(1)
+  }
+})

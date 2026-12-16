@@ -71,3 +71,24 @@ test('默认输入框粘贴带 UTC 偏移的活动时间', async ({ page }) => {
   await expect(button(page, '活动时间')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('2026-07-10 04:00:00.000', { exact: true })).toBeVisible()
 })
+
+test('从时间戳粘贴活动时间时保留结束时刻', async ({ page }) => {
+  await button(page, '时间差').click()
+  const end = page.getByRole('textbox', { name: /结束时间/ })
+  for (const [raw, unix] of [
+    ['2026-07-10 21:00 ET', 1783731600],
+    ['2026-01-10 21:00 ET', Date.UTC(2026, 0, 11, 2) / 1000],
+    ['2026-07-11 06:30 +05:30', 1783731600],
+    ['2026-11-01 01:30 ET', Date.UTC(2026, 10, 1, 6, 30) / 1000],
+  ] as const) {
+    await button(page, 'Unix 秒').click()
+    await end.fill(String(unix))
+    await input(page).evaluate((el, raw) => {
+      const paste = new Event('paste', { bubbles: true, cancelable: true })
+      Object.defineProperty(paste, 'clipboardData', { value: { getData: () => raw } })
+      el.dispatchEvent(paste)
+    }, raw)
+    if (raw.includes('11-01')) await page.getByRole('button', { name: /第二次 · EST/ }).click()
+    await expect(page.getByText('0', { exact: true })).toBeVisible()
+  }
+})

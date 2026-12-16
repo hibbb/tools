@@ -9,6 +9,7 @@ import {
   WETH,
   type Direction,
 } from './contract'
+import { blockOf, type Block } from '../../chain/read'
 import { accountOf, type Wallet, type Provider } from '../../wallet'
 
 export type Intent = { account: Address; direction: Direction; amount: bigint }
@@ -102,39 +103,77 @@ async function checkSession({ provider, account }: Wallet) {
     throw new SessionError('钱包账户已更改，请重新连接。')
   await mainnet(provider)
 }
-export async function balances(wallet: Wallet) {
+type Funds = { eth: bigint; weth: bigint }
+
+export class BalanceError extends CheckError {
+  constructor(
+    message: string,
+    readonly funds: Funds,
+  ) {
+    super(message)
+  }
+}
+
+async function getBlock(provider: Provider, tag: string) {
+  const raw = await read(provider, 'eth_getBlockByNumber', [tag, false])
+  try {
+    const block = blockOf(raw)
+    if (BigInt(block.hash) === 0n) throw new Error()
+    return block
+  } catch {
+    throw new CheckError('节点返回的区块信息无效，请更换节点或重试。')
+  }
+}
+
+async function verifyBlock(wallet: Wallet, block: Block) {
+  const end = await getBlock(wallet.provider, block.tag)
+  if (end.number !== block.number || end.hash.toLowerCase() !== block.hash.toLowerCase())
+    throw new CheckError('核验期间区块已变化，请刷新余额后重试。')
+  await checkSession(wallet)
+}
+
+async function readSnapshot(wallet: Wallet) {
   const { provider: p, account } = wallet
   await checkSession(wallet)
-  checkCode(await read(p, 'eth_getCode', [WETH, 'latest']))
+  const block = await getBlock(p, 'latest')
+  checkCode(await read(p, 'eth_getCode', [WETH, block.tag]))
   const [eth, weth] = await Promise.all([
-    read(p, 'eth_getBalance', [account, 'latest']),
-    read(p, 'eth_call', [{ to: WETH, data: balanceData(account) }, 'latest'], '读取 WETH 余额'),
+    read(p, 'eth_getBalance', [account, block.tag]),
+    read(p, 'eth_call', [{ to: WETH, data: balanceData(account) }, block.tag], '读取 WETH 余额'),
   ])
   if (typeof weth !== 'string' || weth.length !== 66) throw new SessionError('WETH 余额数据异常。')
-  await checkSession(wallet)
-  return { eth: quantity(eth), weth: quantity(weth) }
+  return { block, funds: { eth: quantity(eth), weth: quantity(weth) } }
+}
+
+export async function balances(wallet: Wallet) {
+  const { block, funds } = await readSnapshot(wallet)
+  await verifyBlock(wallet, block)
+  return funds
 }
 
 async function simulate(wallet: Wallet, intent: Intent) {
   const { account, amount, direction } = intent
   if (account !== wallet.account) throw new CheckError('账户与预览不一致。')
   const tx = transaction(account, direction, amount)
-  const funds = await balances(wallet)
-  if (direction === 'unwrap' && amount > funds.weth) throw new CheckError('WETH 余额不足。')
-  if (BigInt(tx.value) >= funds.eth) throw new CheckError('ETH 余额不足，请预留网络费。')
+  const { block, funds } = await readSnapshot(wallet)
+  const shortWeth = direction === 'unwrap' && amount > funds.weth
+  if (shortWeth || BigInt(tx.value) >= funds.eth) {
+    await verifyBlock(wallet, block)
+    throw new BalanceError(shortWeth ? 'WETH 余额不足。' : 'ETH 余额不足，请预留网络费。', funds)
+  }
   const p = wallet.provider
   // Keep chainId on the actual transaction. Strict RPCs reject extra fields on calls.
   const call = { from: tx.from, to: tx.to, value: tx.value, data: tx.data }
-  const [result, estimate, block] = await Promise.all([
-    read(p, 'eth_call', [call, 'latest']),
+  const [result, estimate] = await Promise.all([
+    read(p, 'eth_call', [call, block.tag]),
+    // Keep estimation live. Some wallets only accept the transaction parameter.
     read(p, 'eth_estimateGas', [call]),
-    read(p, 'eth_getBlockByNumber', ['latest', false]),
   ])
   const gas = quantity(estimate)
-  const base = quantity((block as { baseFeePerGas?: unknown })?.baseFeePerGas)
+  const base = quantity(block.baseFee)
   if (result !== '0x' || gas < 21000n || gas > 100000n || base === 0n)
     throw new CheckError('模拟结果或网络费异常，已停止操作。')
-  return { tx, gas, base, funds, available: funds.eth - BigInt(tx.value) }
+  return { tx, block, gas, base, funds, available: funds.eth - BigInt(tx.value) }
 }
 
 async function priorityFee(provider: Provider, base: bigint) {
@@ -155,7 +194,7 @@ async function priorityFee(provider: Provider, base: bigint) {
 }
 
 export async function preview(wallet: Wallet, intent: Intent) {
-  const { gas, base, funds, available } = await simulate(wallet, intent)
+  const { block, gas, base, funds, available } = await simulate(wallet, intent)
   const tip = await priorityFee(wallet.provider, base)
   const review = {
     ...intent,
@@ -169,15 +208,15 @@ export async function preview(wallet: Wallet, intent: Intent) {
     throw new CheckError('预估最高网络费超过本工具的 0.01 ETH 保护限额，请稍后再试。')
   if (review.gas * review.fee > available)
     throw new CheckError('ETH 不足以支付金额及预估最高网络费。')
-  await checkSession(wallet)
+  await verifyBlock(wallet, block)
   return { review, funds }
 }
 
 export async function preflight(wallet: Wallet, review: Review) {
-  const { tx, gas, base, available } = await simulate(wallet, review)
+  const { tx, block, gas, base, available } = await simulate(wallet, review)
   if (gas > review.gas || base + review.tip > review.fee || available < review.gas * review.fee)
     throw new CheckError('余额或网络费已变化，请重新预览。')
-  await checkSession(wallet)
+  await verifyBlock(wallet, block)
   if (Date.now() >= review.expires) throw new CheckError('预览已过期，请重新预览。')
   return {
     ...tx,
@@ -190,5 +229,16 @@ export async function preflight(wallet: Wallet, review: Review) {
 export async function checkReceipt(p: Provider, hash: Hex, intent: Intent) {
   await mainnet(p)
   const receipt = await read(p, 'eth_getTransactionReceipt', [hash])
-  return receiptStatus(receipt, hash, intent.account, intent.direction, intent.amount)
+  const status = receiptStatus(receipt, hash, intent.account, intent.direction, intent.amount)
+  if (status === 'success' || status === 'failed') {
+    const { blockNumber, blockHash } = receipt as { blockNumber: string; blockHash: string }
+    const block = await getBlock(p, blockNumber)
+    if (
+      block.number !== BigInt(blockNumber) ||
+      block.hash.toLowerCase() !== blockHash.toLowerCase()
+    )
+      return 'unknown'
+  }
+  await mainnet(p)
+  return status
 }

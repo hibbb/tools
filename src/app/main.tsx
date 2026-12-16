@@ -1,4 +1,13 @@
-import { StrictMode, Suspense, Fragment, lazy, useEffect, useState } from 'react'
+import {
+  Component,
+  type ReactNode,
+  StrictMode,
+  Suspense,
+  Fragment,
+  lazy,
+  useEffect,
+  useState,
+} from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Factory,
@@ -116,6 +125,26 @@ const tools = [
   },
 ] as const
 
+// Remount this boundary on navigation, even while the next lazy module is loading.
+class ToolBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <section role="alert">
+        <h1>工具暂时无法打开</h1>
+        <p>请检查网络后重新加载，或从导航切换到其他工具。</p>
+        <button className="primary" onClick={() => location.reload()}>
+          重新加载页面
+        </button>
+      </section>
+    )
+  }
+}
+
 function currentTool() {
   return tools.find((t) => location.hash === '#/' + t.id) ?? tools[0]
 }
@@ -200,9 +229,11 @@ function App() {
         </div>
       </aside>
       <main>
-        <Suspense fallback={<p>加载中…</p>}>
-          <tool.Page onSession={setGuarded} />
-        </Suspense>
+        <ToolBoundary key={tool.id}>
+          <Suspense fallback={<p>加载中…</p>}>
+            <tool.Page onSession={setGuarded} />
+          </Suspense>
+        </ToolBoundary>
       </main>
     </>
   )

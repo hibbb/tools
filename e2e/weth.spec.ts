@@ -43,6 +43,11 @@ async function install(page: Page, mode = '') {
           },
           async request({ method, params }: { method: string; params: Record<string, string>[] }) {
             fake.calls.push(method)
+            if (
+              ['eth_getCode', 'eth_call', 'eth_getBalance'].includes(method) &&
+              String(params[1]) !== '0x10'
+            )
+              throw Error('Missing snapshot')
             const tx = params?.[0]
             if ((method === 'eth_call' || method === 'eth_estimateGas') && tx && 'chainId' in tx)
               throw { code: -32602 }
@@ -60,7 +65,12 @@ async function install(page: Page, mode = '') {
                 return fake.mode === 'poor' ? '0x0' : '0x1bc16d674ec80000'
               case 'eth_call':
                 if (tx?.data?.startsWith('0x70a08231'))
-                  return '0x' + (10n ** 18n).toString(16).padStart(64, '0')
+                  return (
+                    '0x' +
+                    (fake.mode === 'less' ? 5n * 10n ** 17n : 10n ** 18n)
+                      .toString(16)
+                      .padStart(64, '0')
+                  )
                 if (fake.mode === 'revert') throw Error('revert')
                 if (fake.mode === 'race') fake.emit('chainChanged')
                 return '0x'
@@ -74,7 +84,16 @@ async function install(page: Page, mode = '') {
                   }
                 return '0xc350'
               case 'eth_getBlockByNumber':
-                return { baseFeePerGas: '0x3b9aca00' }
+                return {
+                  number: '0x10',
+                  timestamp: '0x123456',
+                  hash:
+                    '0x' +
+                    (fake.mode === 'reorg' && String(params[0]) !== 'latest' ? 'ff' : 'aa').repeat(
+                      32,
+                    ),
+                  baseFeePerGas: '0x3b9aca00',
+                }
               case 'eth_gasPrice':
                 if (fake.mode === 'no-prices') throw { code: -32601 }
                 return fake.mode === 'stale-price' ? '0x1' : '0x77359400'
@@ -85,14 +104,21 @@ async function install(page: Page, mode = '') {
                 return fake.mode === 'high' ? '0x1000000000000' : '0x3b9aca00'
               case 'eth_sendTransaction':
                 fake.sent.push(tx!)
+                if (fake.mode === 'prompt')
+                  await new Promise<void>((resolve) =>
+                    window.addEventListener('finishPrompt', () => resolve(), { once: true }),
+                  )
                 if (fake.mode === 'reject') throw { code: 4001 }
                 if (fake.mode === 'lost') throw Error('lost')
                 return hash
               case 'eth_getTransactionReceipt': {
+                if (fake.mode === 'receipt-chain') fake.mode = 'wrong'
                 const sent = fake.sent[0]!
                 const wrap = sent.data === '0xd0e30db0'
                 return {
                   status: '0x1',
+                  blockNumber: fake.mode === 'incomplete' ? undefined : '0x10',
+                  blockHash: '0x' + (fake.mode === 'orphan' ? 'bb' : 'aa').repeat(32),
                   transactionHash: hash,
                   from: account,
                   to: contract,
@@ -207,7 +233,7 @@ test('非主网、代码异常和手续费异常均阻止提交', async ({ page 
   await expect(page.getByRole('alert')).toContainText('WETH 余额不足')
   expect(await page.evaluate(() => window.fake.sent.length)).toBe(0)
 })
-for (const mode of ['account', 'wrong', 'poor', 'tamper', 'revert', 'race']) {
+for (const mode of ['account', 'wrong', 'poor', 'tamper', 'revert', 'race', 'reorg']) {
   test('签名前复核，拒绝异常条件 ' + mode, async ({ page }) => {
     await setup(page)
     await prepare(page)
@@ -372,4 +398,63 @@ test('仅通过所选钱包发送与跟踪', async ({ page }) => {
   expect(await page.evaluate(() => window.fake.calls)).toEqual([])
   expect(await page.evaluate(() => window.second.sent.length)).toBe(1)
   expect(await page.evaluate(() => window.second.calls)).toContain('eth_getTransactionReceipt')
+})
+
+test('预览与签名前余额改变时全部按钮仅使用重新核验的余额', async ({ page }) => {
+  await setup(page)
+  await button(page, '切换包装与解包').click()
+  await button(page, '全部').click()
+  await setMode(page, 'less')
+  await button(page, '预览解包').click()
+  await expect(page.getByRole('alert')).toContainText('WETH 余额不足')
+  await button(page, '全部').click()
+  await expect(page.getByLabel('支付')).toHaveValue('0.5')
+  await setMode(page, '')
+  await page.getByLabel('支付').fill('1')
+  await button(page, '预览解包').click()
+  await expect(button(page, '确认并在钱包中签名')).toBeVisible()
+  await setMode(page, 'less')
+  await button(page, '确认并在钱包中签名').click()
+  await expect(page.getByRole('alert')).toContainText('WETH 余额不足')
+  await button(page, '全部').click()
+  await expect(page.getByLabel('支付')).toHaveValue('0.5')
+  await setMode(page, 'reorg')
+  await button(page, '刷新余额').click()
+  await expect(page.getByRole('alert')).toContainText('区块已变化')
+  await expect(button(page, '全部')).toHaveCount(0)
+  await setMode(page, '')
+  await button(page, '刷新余额').click()
+  await expect(button(page, '全部')).toBeEnabled()
+  expect(await page.evaluate(() => window.fake.sent)).toHaveLength(0)
+})
+
+for (const mode of ['incomplete', 'orphan', 'receipt-chain']) {
+  test('异常回执不解除交易锁，重新核查不重发 ' + mode, async ({ page }) => {
+    await setup(page)
+    await prepare(page)
+    await setMode(page, mode)
+    await button(page, '确认并在钱包中签名').click()
+    await expect(button(page, '重新查询')).toBeVisible()
+    await expect(button(page, '预览包装')).toHaveCount(0)
+    await expect(page.getByText(/交易已上链/)).toHaveCount(0)
+    await setMode(page, '')
+    await button(page, '重新查询').click()
+    await expect(page.getByText(/交易已上链/)).toBeVisible()
+    expect(await page.evaluate(() => window.fake.sent)).toHaveLength(1)
+  })
+}
+
+test('等待钱包确认期间取消离开仍可跟踪原交易', async ({ page }) => {
+  await setup(page, 'prompt')
+  await prepare(page)
+  await button(page, '确认并在钱包中签名').click()
+  await expect(button(page, '等待钱包确认')).toBeVisible()
+  await Promise.all([
+    page.waitForEvent('dialog').then((d) => d.dismiss()),
+    page.getByRole('link', { name: '时间戳转换' }).click(),
+  ])
+  await expect(page).toHaveURL(/#\/weth$/)
+  await page.evaluate(() => window.dispatchEvent(new Event('finishPrompt')))
+  await expect(page.getByText(/交易已上链/)).toBeVisible()
+  expect(await page.evaluate(() => window.fake.sent)).toHaveLength(1)
 })

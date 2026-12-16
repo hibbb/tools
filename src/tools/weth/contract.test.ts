@@ -49,12 +49,25 @@ describe('WETH9', () => {
       topics: [keccak256(toHex('Deposit(address,uint256)')), toHex(BigInt(account), { size: 32 })],
       data: toHex(1n, { size: 32 }),
     }
-    const receipt = { from: account, to: WETH, status: '0x1', transactionHash: hash, logs: [log] }
+    const receipt = {
+      blockNumber: '0x2',
+      blockHash: keccak256('0x5678'),
+      from: account,
+      to: WETH,
+      status: '0x1',
+      transactionHash: hash,
+      logs: [log],
+    }
     const status = (r: unknown) => receiptStatus(r, hash, account, 'wrap', 1n)
     expect(status(receipt)).toBe('success')
     expect(status(null)).toBe('pending')
     expect(status({ ...receipt, status: '0x0' })).toBe('failed')
     for (const change of [
+      { blockNumber: undefined },
+      { blockNumber: '0x0' },
+      { blockHash: undefined },
+      { blockHash: '0x12', status: '0x0' },
+      { blockHash: '0x' + '0'.repeat(64) },
       { logs: [] },
       { from: WETH },
       { to: account },

@@ -3,6 +3,7 @@ import { QueryError } from '../../chain/read'
 import { ensName, target } from './resolve'
 import {
   addChain,
+  chains,
   emptyRecords,
   recordAddress,
   recordText,
@@ -53,6 +54,9 @@ export function readProfile(raw: unknown, input: string): Profile {
       result.address = recordAddress(row.value)
     } else {
       try {
+        const network = chains.get(row.coin)
+        if (!network) continue
+        if (network.id !== row.chain) throw new QueryError('附加地址的网络不一致。')
         addChain(result, row.coin, recordText(row.value))
       } catch {
         result.failed++

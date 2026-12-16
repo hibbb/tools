@@ -1,6 +1,6 @@
 {
   "name": "tools",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.25.0",
@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@noble/hashes": "1.8.2",
+    "@scure/base": "1.2.6",
     "@scure/bip32": "1.7.0",
     "@scure/bip39": "1.6.0",
     "lucide-react": "1.91.0",

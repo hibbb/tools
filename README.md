@@ -69,7 +69,9 @@ pnpm dev
 
 ### Gas 公共节点
 
-打开首页或切回「公共节点」时，浏览器自动向 [PublicNode](https://ethereum.publicnode.com/) 的 `https://ethereum-rpc.publicnode.com/` 发送一次批量请求，查询 `eth_chainId` 和最新 12 个区块的 `eth_feeHistory`。服务商可见 IP，不发送钱包地址、Gas 用量或其他工具的输入。页面标注的是本地查询时间，区块高度以节点返回为准。
+打开首页或切回「公共节点」时，浏览器自动向 [PublicNode](https://ethereum.publicnode.com/) 的 `https://ethereum-rpc.publicnode.com/` 发送一次批量请求，查询 `eth_chainId`、`eth_getBlockByNumber` 和最新 12 个区块的 `eth_feeHistory`。服务商可见 IP，不发送钱包地址、Gas 用量或其他工具的输入。页面以本地时区显示区块时间。工具核对区块高度和基础费，两个查询刚好相差一个区块时重试一次。
+
+公共报价按区块时间保留 5 分钟，拒绝比系统时间超前 60 秒以上的区块。请保持设备时间准确。同一服务返回的数据相互一致仍不能证明节点可信。Gas 和 ENS 分别将 JSON 响应限制为 1 MiB 和 256 KiB。
 
 共享接口免密钥，有速率限制。超时、链 ID 错误或数据不完整时清除报价并停止轮询。可点击「刷新 Gas」重试或选择「钱包节点」。公共节点仅用于 Gas Tracker，不参与交易。
 
@@ -94,7 +96,7 @@ pnpm dev
 打开 `#/ens`，直接输入 `vitalik.eth` 并点击「解析地址」。将返回的 ETH 地址填回输入框，点击「反查主名称」即可核对反查资料。切换来源或修改输入后应立即清除上一次的结果。
 
 - [Resolvio](https://www.resolvio.xyz/) 提供[无需密钥的公共接口](https://docs.namespace.ninja/user-guide/resolvio)。使用 Resolvio 时，只有点击查询，才会向 `api.resolvio.xyz` 发送规范化名称或地址。正查使用 `/ens/v2/profile/:name`，反查使用 `/ens/v2/reverse/:address/profile`。第三方可看到查询内容和请求 IP，响应可能来自缓存。反查会核对服务返回的名称和 ETH 地址是否匹配，但不代表独立的链上验证。
-- 两个来源均可一次查询 ETH、Base、Arbitrum、Optimism、Polygon、Celo、Bitcoin、Solana 地址、内容哈希和 12 个常用文本键，包括头像、简介、网站、邮箱、社交账号等。仅展示实际返回的记录，不枚举自定义键。头像和链接以纯文本呈现。失败时不会自动改用另一来源。
+- 两个来源均可一次查询 ETH、Base、Arbitrum、Optimism、Polygon、Celo、Bitcoin、Solana 地址、内容哈希和 12 个常用文本键，包括头像、简介、网站、邮箱、社交账号等。Resolvio 记录需通过链标识核对。Bitcoin 校验主网 Base58Check 或 [Bech32 / Bech32m](https://bips.dev/350/) 地址，Solana 校验 Base58 解码后的 32 字节长度。格式检查不能证明地址归属。仅展示实际返回的记录，不枚举自定义键。头像和链接以纯文本呈现。失败时不会自动改用另一来源。
 - 生产预览和 Vercel 上，主页面和本地计算 Worker 使用 `connect-src 'none'`。仅允许 `assets/resolvio.worker-*.js` 访问 `https://api.resolvio.xyz/ens/v2/`，`assets/gas.worker-*.js` 访问 `https://ethereum-rpc.publicnode.com`。其他托管环境需同步配置这些响应头规则。
 
 ## 浏览器钱包连接
@@ -128,9 +130,9 @@ return wallet ? (
 
 打开 `#/weth`，点击「连接钱包」，选择已安装的钱包并授权账户。请将所选钱包切换至 Ethereum 主网（chain ID 1），钱包节点需支持 EIP-1559 费用查询。工具不使用测试钱包中的任何数据，不请求私钥、助记词、代币授权或消息签名。连接后，钱包和其节点可获知账户及请求内容。断开只清除此页连接，钱包站点权限需在钱包中管理。
 
-1. **无需转账的检查**。连接后输入金额，点击「预览包装」或「预览解包」。检查账户、收款方、方向、附带 ETH 和网络费，点击「返回」即可结束。仅预览不会请求签名。点击中间的箭头切换方向。
+1. **无需转账的检查**。连接后输入金额，点击「预览包装」或「预览解包」。检查账户、收款方、方向、附带 ETH 和网络费，点击「返回」即可结束。预览和签名前分别读取新的区块，按区块高度核对代码、余额和模拟调用，并复查区块哈希。Gas 估算仍使用钱包当前报价。余额无法确认时不显示「全部」。仅预览不会请求签名。点击中间的箭头切换方向。
 2. **实际提交**。只有点击「确认并在钱包中签名」后才请求 `eth_sendTransaction`。确认钱包弹窗中主网、账户、合约、调用、金额与费用均符合预期，否则拒绝。转换比例 1:1，两种操作都需 ETH 支付网络费。
-3. **费用与交易结果**。预览有效期 60 秒。Gas 估算限制在 21,000 至 100,000，申请量加 20% 余量，单价上限取两倍区块基础费加建议优先费。钱包节点不支持 `eth_maxPriorityFeePerGas` 时，用同一节点的 `eth_gasPrice` 减去基础费估算优先费。若差值不为正则停止预览。预估费用上限超过 0.01 ETH 时工具拒绝提交，此限制不约束钱包端自行修改的费用。上链后核对回执和事件；首次收录不代表链上最终确定。交易被替换、钱包断连、状态未知或离开页面后请先查钱包或 Etherscan，避免重复提交。
+3. **费用与交易结果**。预览有效期 60 秒。Gas 估算限制在 21,000 至 100,000，申请量加 20% 余量，单价上限取两倍区块基础费加建议优先费。钱包节点不支持 `eth_maxPriorityFeePerGas` 时，用同一节点的 `eth_gasPrice` 减去基础费估算优先费。若差值不为正则停止预览。预估费用上限超过 0.01 ETH 时工具拒绝提交，此限制不约束钱包端自行修改的费用。上链后核对[交易回执](https://ethereum.org/en/developers/docs/apis/json-rpc/#eth_gettransactionreceipt)、事件和对应高度的区块哈希。首次收录不代表链上最终确定。已有哈希但回执无法核实时，可用「重新查询」检查原交易，不会重新发送。交易被替换、钱包断连、状态未知或离开页面后请先查钱包或 Etherscan，避免重复提交。
 
 ### 主网合约核对
 

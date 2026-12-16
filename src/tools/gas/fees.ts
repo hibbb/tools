@@ -1,4 +1,4 @@
-import { quantity, QueryError, type Query } from '../../chain/read'
+import { blockOf, quantity, QueryError, type Query } from '../../chain/read'
 
 type Prices = { base: bigint; next?: bigint; tips: bigint[]; history: bigint[]; fallback?: string }
 export function prices(raw: unknown, number: bigint, base: bigint): Prices {
@@ -51,9 +51,12 @@ export const readFees: Query<Prices> = async (read, block, signal) => {
   return prices(raw, block.number, base)
 }
 
+export const quoteLifetime = 5 * 60_000
+export class HeadChanged extends QueryError {}
+
 // JSON-RPC 批量响应不保证顺序，按请求 ID 匹配。
-export function publicFees(batch: unknown) {
-  if (!Array.isArray(batch) || batch.length !== 2) throw new QueryError('公共节点响应异常。')
+export function publicFees(batch: unknown, now = Date.now()) {
+  if (!Array.isArray(batch) || batch.length !== 3) throw new QueryError('公共节点响应异常。')
   function result(id: number) {
     const item = (batch as unknown[]).find((x) => (x as { id?: number })?.id === id) as
       { jsonrpc?: string; result?: unknown; error?: unknown } | undefined
@@ -65,6 +68,16 @@ export function publicFees(batch: unknown) {
   const raw = result(2) as { oldestBlock?: unknown; baseFeePerGas?: unknown }
   const fees = raw.baseFeePerGas
   if (!Array.isArray(fees) || fees.length !== 13) throw new QueryError('基础费历史不完整。')
+  const block = blockOf(result(3))
+  if (block.timestamp > now + 60_000 || now - block.timestamp >= quoteLifetime)
+    throw new QueryError('节点区块时间异常。')
   const number = quantity(raw.oldestBlock) + 11n
-  return { number, value: prices(raw, number, quantity(fees.at(-2))) }
+  // Two latest reads can straddle a block boundary. Retry that case only.
+  if (number === block.number + 1n || number === block.number - 1n)
+    throw new HeadChanged('区块高度发生变化。')
+  return {
+    number: block.number,
+    timestamp: block.timestamp,
+    value: prices(raw, block.number, quantity(block.baseFee)),
+  }
 }

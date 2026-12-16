@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Hex } from 'viem'
 import { CheckError, SessionError, type Direction } from './contract'
-import { balances, checkReceipt, preflight, preview, type Review } from './rpc'
+import { BalanceError, balances, checkReceipt, preflight, preview, type Review } from './rpc'
 import { useWalletConnection, WalletError, type Provider, type WalletOption } from '../../wallet'
 
 type Tracking = {
@@ -60,6 +60,7 @@ export function useWeth(onSession: (active: boolean) => void) {
     const valid = () => epoch.current === id
     setActivity(label)
     setError('')
+    if (label !== '连接中') setFunds(undefined)
     if (label !== '重新核验中') setReview(undefined)
     if (label !== '刷新余额中') setTracking(undefined)
     try {
@@ -72,14 +73,12 @@ export function useWeth(onSession: (active: boolean) => void) {
             : rejected(err)
               ? '已取消钱包请求。'
               : '钱包请求或交易模拟失败，请检查网络和余额。'
-        if (
-          label === '连接中' ||
-          label === '刷新余额中' ||
-          err instanceof SessionError ||
-          err instanceof WalletError
-        )
+        if (label === '连接中' || err instanceof SessionError || err instanceof WalletError)
           reset(message)
-        else setError(message)
+        else {
+          if (err instanceof BalanceError) setFunds(err.funds)
+          setError(message)
+        }
       }
     } finally {
       if (label === '重新核验中') setReview(undefined)
@@ -151,8 +150,14 @@ export function useWeth(onSession: (active: boolean) => void) {
           try {
             const funds = await balances(connection)
             if (!stopped && id === epoch.current) setFunds(funds)
-          } catch {
-            if (!stopped && id === epoch.current) reset('余额刷新失败，请重新连接。')
+          } catch (err) {
+            if (!stopped && id === epoch.current) {
+              if (err instanceof SessionError || err instanceof WalletError) reset(err.message)
+              else {
+                setFunds(undefined)
+                setError('余额刷新失败，请手动刷新。')
+              }
+            }
           }
         }
         if (!stopped) setTracking({ ...tracking, status: status === 'pending' ? 'paused' : status })
@@ -165,7 +170,7 @@ export function useWeth(onSession: (active: boolean) => void) {
       stopped = true
       clearTimeout(timer)
     }
-  }, [tracking, reset, connection])
+  }, [tracking, connection, reset])
 
   function edit() {
     setError('')
@@ -173,7 +178,7 @@ export function useWeth(onSession: (active: boolean) => void) {
     if (!locked) setTracking(undefined)
   }
   return {
-    connection: connection && funds ? { ...connection, ...funds } : undefined,
+    connection: connection && { ...connection, eth: funds?.eth, weth: funds?.weth },
     review,
     activity,
     tracking,
@@ -187,7 +192,8 @@ export function useWeth(onSession: (active: boolean) => void) {
     edit,
     disconnect: () => reset(),
     resume: () => {
-      if (tracking?.status === 'paused') setTracking({ ...tracking, status: 'pending' })
+      if (tracking?.status === 'paused' || tracking?.status === 'unknown')
+        setTracking({ ...tracking, status: 'pending' })
     },
   }
 }

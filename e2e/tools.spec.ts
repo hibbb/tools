@@ -156,3 +156,76 @@ test('32 字节整数双向转换时保留固定宽度', async ({ page }) => {
   await button(page, '交换类型和结果').click()
   await expect(result).toHaveValue(expected)
 })
+
+test('确认离开钱包后，即使下一页还在加载，返回也不会恢复密钥', async ({ page }) => {
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/assets/Hash-*.js', async (route) => {
+    await pending
+    await route.continue()
+  })
+  await page.goto('/#/ethereum-wallet')
+  await button(page, '生成测试钱包').click()
+  await page.getByRole('button', { name: /^#0 / }).click()
+  await button(page, '查看助记词').click()
+  await expect(button(page, '隐藏助记词')).toBeVisible()
+  page.once('dialog', (d) => d.accept())
+  try {
+    await page.getByRole('link', { name: '哈希计算' }).click()
+    await expect(page.getByText('加载中…')).toBeVisible()
+    expect(await page.locator('ol ol li').count()).toBe(0)
+    await page.getByRole('link', { name: 'Ethereum 测试钱包' }).click()
+    await expect(page.getByText('暂无账户')).toBeVisible()
+    await expect(button(page, '复制助记词')).toHaveCount(0)
+  } finally {
+    release()
+  }
+  await button(page, '生成测试钱包').click()
+  await expect(button(page, '复制地址')).toBeVisible()
+  await Promise.all([
+    page.waitForEvent('dialog').then((d) => d.dismiss()),
+    page.getByRole('link', { name: '时间戳转换' }).click(),
+  ])
+  await expect(button(page, '复制地址')).toBeVisible()
+})
+
+test('工具脚本缺失时保留导航和恢复入口', async ({ page }) => {
+  await page.route('**/assets/Hash-*.js', (route) => route.abort())
+  await page.goto('/#/hash')
+  await expect(button(page, '重新加载页面')).toBeVisible()
+  await page.getByRole('link', { name: '时间戳转换' }).click()
+  await expect(button(page, 'Unix 秒')).toBeVisible()
+})
+
+test('延迟写入结束时，旧结果的复制反馈不会出现在新结果上', async ({ page }) => {
+  await page.goto('/#/type-converter')
+  const input = page.getByLabel('输入', { exact: true })
+  const copy = button(page, '复制结果')
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: () =>
+          new Promise<void>((resolve) =>
+            window.addEventListener('finishCopy', () => resolve(), { once: true }),
+          ),
+      },
+    })
+  })
+  await input.fill('41')
+  await copy.click()
+  await expect(copy).toBeDisabled()
+  await input.fill('42')
+  await input.fill('41')
+  await page.evaluate(() => window.dispatchEvent(new Event('finishCopy')))
+  await expect(copy).toBeEnabled()
+  await expect(page.getByRole('status')).toBeEmpty()
+  await copy.click()
+  await input.fill('43')
+  await page.evaluate(() => window.dispatchEvent(new Event('finishCopy')))
+  await expect(page.getByRole('status')).toBeEmpty()
+  await copy.click()
+  await page.evaluate(() => window.dispatchEvent(new Event('finishCopy')))
+  await expect(page.getByRole('status')).toHaveText('已复制')
+})

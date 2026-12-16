@@ -131,7 +131,11 @@ export default function Timestamp() {
     )
       return
     e.preventDefault()
-    changeFormat('event', utc)
+    // The pasted zone may still need disambiguation. Keep the end instant explicit.
+    setFormat('event')
+    setSelected(utc)
+    setEnd(finish.ms === undefined ? '' : new Date(finish.ms).toISOString())
+    setEndChoice(undefined)
     setValue(raw)
     setChoice(undefined)
   }

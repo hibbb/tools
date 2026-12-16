@@ -44,7 +44,7 @@ const statusText = {
   pending: '已提交，等待区块收录。请勿重复提交。',
   paused: '暂未确认结果，请核对主网交易记录，避免重复提交。',
   failed: '交易已回退，仍可能产生网络费。',
-  success: '交易已上链，合约事件、账户和金额核对一致。',
+  success: '交易已上链，合约事件、账户和金额核对一致。首次收录仍可能发生重组。',
   unknown: '交易回执与预期不符。请先在区块浏览器核实，切勿重复提交。',
 }
 export default function Weth({ onSession }: { onSession: (active: boolean) => void }) {
@@ -250,7 +250,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
               <code>{tracking.hash}</code>
               <ExternalLink />
             </a>
-            {tracking.status === 'paused' && (
+            {(tracking.status === 'paused' || tracking.status === 'unknown') && (
               <button className="quiet" onClick={resume}>
                 <RefreshCw />
                 重新查询

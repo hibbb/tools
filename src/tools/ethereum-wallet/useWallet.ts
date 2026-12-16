@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useLayoutEffect, useEffect, useRef, useState, useCallback } from 'react'
 import type { Account, Command, Params, Words, Secret, ResponseMessage } from './model'
 
 type Batch = { accounts: Account[]; words: Words; params: Params }
@@ -24,7 +24,7 @@ export function useWallet(onSession: (active: boolean) => void) {
     hide()
     onSession(false)
   }, [onSession, hide])
-  useEffect(() => {
+  useLayoutEffect(() => {
     function visibility() {
       if (document.hidden) hide()
     }

@@ -200,6 +200,7 @@ test('Gas 自动刷新仅在启用后运行，离开页面即停止', async ({ p
 })
 
 test('首页默认显示 Gas Tracker，用量在图表和费用之间', async ({ page }) => {
+  await page.clock.install()
   const requests: unknown[] = []
   await page.context().route(publicRpc, async (route) => {
     const headers = {
@@ -221,6 +222,16 @@ test('首页默认显示 Gas Tracker，用量在图表和费用之间', async ({
             reward: Array(12).fill(['0x0', '0x1', '0x2']),
           },
         },
+        {
+          jsonrpc: '2.0',
+          id: 3,
+          result: {
+            number: '0x1b',
+            hash: '0x' + '11'.repeat(32),
+            timestamp: toHex(Math.floor(Date.now() / 1000)),
+            baseFeePerGas: '0x3b9aca00',
+          },
+        },
         { jsonrpc: '2.0', id: 1, result: requests.length === 1 ? '0x1' : '0x5' },
       ],
     })
@@ -230,11 +241,12 @@ test('首页默认显示 Gas Tracker，用量在图表和费用之间', async ({
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gas Tracker')
   await expect(page.getByText('中 · P50')).toBeVisible()
   await expect(page.locator('[aria-label="历史基础费"] > div')).toHaveCount(12)
-  await expect(page.getByText(/区块 #27 · 查询于/)).toBeVisible()
+  await expect(page.getByText(/区块 #27 · 区块时间/)).toBeVisible()
   expect(requests).toEqual([
     [
       { jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] },
       { jsonrpc: '2.0', id: 2, method: 'eth_feeHistory', params: ['0xc', 'latest', [10, 50, 90]] },
+      { jsonrpc: '2.0', id: 3, method: 'eth_getBlockByNumber', params: ['latest', false] },
     ],
   ])
   const chart = await page.locator('[aria-label="历史基础费"]').boundingBox()
@@ -242,6 +254,9 @@ test('首页默认显示 Gas Tracker，用量在图表和费用之间', async ({
   const fees = await page.getByText('低 · P10').boundingBox()
   expect(chart!.y + chart!.height).toBeLessThan(usage!.y)
   expect(usage!.y + usage!.height).toBeLessThan(fees!.y)
+  await page.clock.fastForward(301000)
+  await expect(page.getByRole('alert')).toContainText('报价已超过')
+  await expect(page.getByText('中 · P50')).toHaveCount(0)
   await button(page, '刷新 Gas').click()
   await expect(page.getByRole('alert')).toContainText('公共节点查询失败')
   await expect(page.getByText('中 · P50')).toHaveCount(0)

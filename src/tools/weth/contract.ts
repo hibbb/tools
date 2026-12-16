@@ -64,6 +64,11 @@ export function receiptStatus(
   const r = value as Record<string, unknown>
   if (
     !r ||
+    typeof r.blockNumber !== 'string' ||
+    !/^0x[1-9a-f][0-9a-f]{0,63}$/i.test(r.blockNumber) ||
+    typeof r.blockHash !== 'string' ||
+    !/^0x[0-9a-f]{64}$/i.test(r.blockHash) ||
+    BigInt(r.blockHash) === 0n ||
     typeof r.transactionHash !== 'string' ||
     r.transactionHash.toLowerCase() !== hash.toLowerCase() ||
     !sameAddress(r.to, WETH) ||

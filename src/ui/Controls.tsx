@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, useEffect, type ReactNode } from 'react'
 import { Check, Copy, BookOpen, X, ChevronDown } from 'lucide-react'
 
 export function Header({
@@ -42,8 +42,13 @@ export function CopyButton({
   compact?: boolean
 }) {
   const [message, setMessage] = useState('')
-  useEffect(() => {
+  const revision = useRef(0)
+  const [writing, setWriting] = useState(false)
+  useLayoutEffect(() => {
     setMessage('')
+    return () => {
+      revision.current++
+    }
   }, [value])
   useEffect(() => {
     if (!message) return
@@ -51,11 +56,17 @@ export function CopyButton({
     return () => clearTimeout(timer)
   }, [message])
   async function copy() {
+    if (writing) return
+    setWriting(true)
+    const id = revision.current
+    setMessage('')
     try {
       await navigator.clipboard.writeText(value)
-      setMessage('已复制')
+      if (revision.current === id) setMessage('已复制')
     } catch {
-      setMessage('复制失败，请手动选择')
+      if (revision.current === id) setMessage('复制失败，请手动选择')
+    } finally {
+      setWriting(false)
     }
   }
   return (
@@ -63,6 +74,7 @@ export function CopyButton({
       <button
         type="button"
         className={compact ? 'icon' : 'quiet'}
+        disabled={writing}
         title={label}
         aria-label={label}
         onClick={copy}
