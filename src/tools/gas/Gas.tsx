@@ -1,13 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { formatUnits } from 'viem'
 import { Header } from '../../ui/Controls'
 import { css, Result, Workbench, Notice } from '../../ui/Workbench'
+import { manualPrice, priceLifetime, usdFee, type EthPrice } from './usd'
 import { GasSource } from './GasSource'
 import styles from './Gas.module.css'
 
 const gwei = (n: bigint) => formatUnits(n, 9)
 export default function Gas() {
   const [gas, setGas] = useState('21000')
+  const [manual, setManual] = useState<string>()
   const units = /^[1-9]\d{0,11}$/.test(gas) ? BigInt(gas) : undefined
   const usage = (
     <section>
@@ -22,7 +24,7 @@ export default function Gas() {
     <>
       <Header
         title="Gas Tracker"
-        subtitle="追踪 Ethereum 基础费与优先费，按 Gas 用量估算执行费用。"
+        subtitle="追踪 Ethereum 基础费与优先费，按 Gas 用量估算 ETH 和 USD 费用。"
       >
         <p>
           读取最近最多 12 个区块，分别取每块按 Gas 用量加权的 P10、P50、P90
@@ -31,6 +33,10 @@ export default function Gas() {
         <p>
           参考单价为下一块基础费加优先费。钱包节点不支持历史查询时，使用当前基础费与节点报价。各档仅供比较，不保证成交时间，估算不含
           Blob 费用。
+        </p>
+        <p>
+          每次刷新 Gas 都通过当前节点读取 Chainlink ETH/USD 链上参考价，报价按市场变化定期更新，超过
+          75 分钟失效。也可手动输入美元价格，仅在本页计算，刷新 Gas 不会覆盖手动值。
         </p>
       </Header>
       <Workbench>
@@ -45,7 +51,7 @@ export default function Gas() {
             </>
           }
         >
-          {({ base, next, tips, history, fallback }, block) => {
+          {({ base, next, tips, history, fallback, spot }, block) => {
             const max = history.reduce((m, x) => (x > m ? x : m), 1n)
             return (
               <>
@@ -84,35 +90,118 @@ export default function Gas() {
                   )}
                 </section>
                 {usage}
-                <section>
-                  <div>
-                    {tips.map((tip, i) => {
-                      const price = (next ?? base) + tip
-                      return (
-                        <div key={i} className={styles.fee}>
-                          <strong>
-                            {fallback ? '当前报价' : ['低 · P10', '中 · P50', '高 · P90'][i]}
-                          </strong>
-                          <div>
-                            <code>{gwei(price)} Gwei</code>
-                            <p>含优先费 {gwei(tip)} Gwei</p>
-                          </div>
-                          <div>
-                            <Result
-                              label="预估费用 · ETH"
-                              value={units ? formatUnits(price * units, 18) : undefined}
-                            />
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </section>
+                <Estimates
+                  spot={spot}
+                  manual={manual}
+                  setManual={setManual}
+                  units={units}
+                  base={next ?? base}
+                  tips={tips}
+                  fallback={!!fallback}
+                />
               </>
             )
           }}
         </GasSource>
       </Workbench>
     </>
+  )
+}
+
+function Estimates({
+  spot,
+  manual,
+  setManual,
+  units,
+  base,
+  tips,
+  fallback,
+}: {
+  spot?: EthPrice
+  manual?: string
+  setManual: (input?: string) => void
+  units?: bigint
+  base: bigint
+  tips: bigint[]
+  fallback: boolean
+}) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!spot) return
+    const update = () => setNow(Date.now())
+    const timer = setTimeout(update, Math.max(0, spot.timestamp + priceLifetime - Date.now()))
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [spot])
+  const expired = spot && now - spot.timestamp >= priceLifetime
+  const custom = manual !== undefined
+  const answer = custom ? manualPrice(manual) : expired ? undefined : spot?.answer
+  return (
+    <section>
+      <div className="row">
+        <h2>预估费用</h2>
+        <div className={styles.spot}>
+          {custom ? (
+            <strong>手动价格</strong>
+          ) : spot && !expired ? (
+            <>
+              <strong>ETH/USD · ${formatUnits(spot.answer, 8)}</strong>
+              <span>Chainlink · {new Date(spot.timestamp).toLocaleString()} 更新</span>
+            </>
+          ) : (
+            <span>{expired ? 'Chainlink 报价已过期' : 'Chainlink 报价不可用或已过期'}</span>
+          )}
+          <button className="quiet" onClick={() => setManual(custom ? undefined : '')}>
+            {custom ? '恢复 Chainlink' : '手动输入价格'}
+          </button>
+        </div>
+      </div>
+      {custom && (
+        <div>
+          <label>
+            ETH/USD 手动价格
+            <input
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="1 ETH 对应的美元价格"
+              value={manual}
+              onChange={(e) => setManual(e.target.value)}
+            />
+          </label>
+          <Notice
+            message={
+              manual && !answer ? '请输入大于 0 的美元价格，最多 9 位整数和 8 位小数。' : undefined
+            }
+          />
+        </div>
+      )}
+      <div>
+        {tips.map((tip, i) => {
+          const price = base + tip
+          const fee = units === undefined ? undefined : price * units
+          return (
+            <div key={i} className={styles.fee}>
+              <strong>{fallback ? '当前报价' : ['低 · P10', '中 · P50', '高 · P90'][i]}</strong>
+              <div>
+                <code>{gwei(price)} Gwei</code>
+                <p>含优先费 {gwei(tip)} Gwei</p>
+              </div>
+              <div>
+                <Result
+                  label="预估费用 · ETH"
+                  value={fee === undefined ? undefined : formatUnits(fee, 18)}
+                />
+              </div>
+              <strong className={styles.usd} aria-label="预估费用 · USD">
+                {answer !== undefined && fee !== undefined ? usdFee(fee, answer) : '—'} USD
+              </strong>
+            </div>
+          )
+        })}
+      </div>
+    </section>
   )
 }

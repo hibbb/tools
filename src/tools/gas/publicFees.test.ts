@@ -59,3 +59,13 @@ test('拒绝时间失真、费用不一致与区块落后，仅相邻高度允�
   expect(() => check({ number: '0x1c' })).toThrow(HeadChanged)
   expect(() => check({ number: '0x20' })).toThrow(/范围/)
 })
+
+test('价格读取失败时仍返回有效的 Gas 报价，拒绝重复的费用响应', () => {
+  const rejected = { jsonrpc: '2.0', id: 4, error: { code: -32000 } }
+  const precision = { jsonrpc: '2.0', id: 5, result: '0x' + '8'.padStart(64, '0') }
+  const batch = [head, history, chain, rejected, precision]
+  const quote = publicFees(batch, now)
+  expect(quote.value.spot).toBeUndefined()
+  expect(quote.value.next).toBe(13n)
+  expect(() => publicFees([head, history, chain, history], now)).toThrow()
+})

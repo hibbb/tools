@@ -1,6 +1,6 @@
 # Tools
 
-测试钱包、地址、转换与合约开发工具在浏览器本地计算。首页 Gas Tracker 自动通过 PublicNode 查询主网费用。Gas、批量余额和 ENS 可通过浏览器钱包的 RPC 节点只读查询 Ethereum 主网。ENS 默认使用 Resolvio，无需钱包。ETH 包装与解包使用真实资产。
+测试钱包、地址、转换与合约开发工具在浏览器本地计算。首页 Gas Tracker 自动通过 PublicNode 查询主网费用和 Chainlink ETH/USD 参考价。Gas、批量余额和 ENS 可通过浏览器钱包的 RPC 节点只读查询 Ethereum 主网。ENS 默认使用 Resolvio，无需钱包。ETH 包装与解包使用真实资产。
 
 **测试钱包仅供开发测试。** 生成的密钥也能控制主网资产，请勿转入真实资金。浏览器扩展、屏幕共享及系统剪贴板可能接触已显示或复制的内容。应用不持久化钱包，离开钱包页、刷新或清空后无法从应用找回。
 
@@ -69,11 +69,20 @@ pnpm dev
 
 ### Gas 公共节点
 
-打开首页或切回「公共节点」时，浏览器自动向 [PublicNode](https://ethereum.publicnode.com/) 的 `https://ethereum-rpc.publicnode.com/` 发送一次批量请求，查询 `eth_chainId`、`eth_getBlockByNumber` 和最新 12 个区块的 `eth_feeHistory`。服务商可见 IP，不发送钱包地址、Gas 用量或其他工具的输入。页面以本地时区显示区块时间。工具核对区块高度和基础费，两个查询刚好相差一个区块时重试一次。
+打开首页或切回「公共节点」时，浏览器自动向 [PublicNode](https://ethereum.publicnode.com/) 的 `https://ethereum-rpc.publicnode.com/` 发送一次批量请求，查询 `eth_chainId`、`eth_getBlockByNumber`、最新 12 个区块的 `eth_feeHistory`，并通过两次 `eth_call` 读取 ETH/USD 价格与精度。服务商可见 IP，不发送钱包地址、Gas 用量或其他工具的输入。页面以本地时区显示区块时间。工具核对区块高度和基础费，两个查询刚好相差一个区块时重试一次。
 
 公共报价按区块时间保留 5 分钟，拒绝比系统时间超前 60 秒以上的区块。请保持设备时间准确。同一服务返回的数据相互一致仍不能证明节点可信。Gas 和 ENS 分别将 JSON 响应限制为 1 MiB 和 256 KiB。
 
 共享接口免密钥，有速率限制。超时、链 ID 错误或数据不完整时清除报价并停止轮询。可点击「刷新 Gas」重试或选择「钱包节点」。公共节点仅用于 Gas Tracker，不参与交易。
+
+### ETH/USD 与美元费用
+
+Gas Tracker 通过当前节点读取 Chainlink ETH/USD 主网代理合约 [`0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`](https://etherscan.io/address/0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419#readContract) 的 [`latestRoundData()` 和 `decimals()`](https://docs.chain.link/data-feeds/api-reference)。公共节点合并到同一批请求，钱包节点使用查询 Gas 的区块高度。无需访问额外的行情服务。点击「刷新 Gas」或启用每 15 秒刷新都会重读链上参考价，价格按预言机自身的节奏更新。
+
+- 美元费用按执行费用（Wei）和 8 位小数的 ETH/USD 参考价换算，使用整数计算，最终显示时才舍入。低于 1 美元保留最多 6 位小数，不足百万分之一美元显示为 `< $0.000001`。价格仅供估算，不用于签名或交易。
+- 页面按本地时区显示预言机更新时间。报价达到 75 分钟、价格或精度异常、合约读取失败时，隐藏自动美元估算，保留仍有效的 ETH 费用。
+- 点击「手动输入价格」可自行指定 ETH/USD。修改价格和 Gas 用量仅在本地计算。刷新 Gas 会保留手动值，点击「恢复 Chainlink」可切回自动报价。离开工具或重新加载页面后清除手动值。
+- 例如 Gas 用量 21,000，含优先费的单价 2 Gwei，ETH/USD 为 2,000 时，费用为 0.000042 ETH，约合 0.084 USD。
 
 ### 钱包节点
 

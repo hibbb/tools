@@ -1,4 +1,5 @@
 import { blockOf, quantity, QueryError, type Query } from '../../chain/read'
+import { decodePrice, readPrice, type EthPrice } from './usd'
 
 type Prices = { base: bigint; next?: bigint; tips: bigint[]; history: bigint[]; fallback?: string }
 export function prices(raw: unknown, number: bigint, base: bigint): Prices {
@@ -30,7 +31,7 @@ export function prices(raw: unknown, number: bigint, base: bigint): Prices {
   })
   return { base, next, tips, history }
 }
-export const readFees: Query<Prices> = async (read, block, signal) => {
+const readGas: Query<Prices> = async (read, block, signal) => {
   const base = quantity(block.baseFee)
   let raw
   try {
@@ -51,23 +52,30 @@ export const readFees: Query<Prices> = async (read, block, signal) => {
   return prices(raw, block.number, base)
 }
 
+export const readFees: Query<Prices & { spot?: EthPrice }> = async (read, block, signal) => {
+  const [fees, spot] = await Promise.all([readGas(read, block, signal), readPrice(read, block.tag)])
+  signal.throwIfAborted()
+  return { ...fees, spot }
+}
+
 export const quoteLifetime = 5 * 60_000
 export class HeadChanged extends QueryError {}
 
 // JSON-RPC 批量响应不保证顺序，按请求 ID 匹配。
 export function publicFees(batch: unknown, now = Date.now()) {
-  if (!Array.isArray(batch) || batch.length !== 3) throw new QueryError('公共节点响应异常。')
+  if (!Array.isArray(batch) || batch.length < 3 || batch.length > 5)
+    throw new QueryError('公共节点响应异常。')
   function result(id: number) {
-    const item = (batch as unknown[]).find((x) => (x as { id?: number })?.id === id) as
-      { jsonrpc?: string; result?: unknown; error?: unknown } | undefined
-    if (item?.jsonrpc !== '2.0' || item.error || !item.result)
+    const items = (batch as unknown[]).filter((x) => (x as { id?: number })?.id === id)
+    const item = items[0] as { jsonrpc?: string; result?: unknown; error?: unknown } | undefined
+    if (items.length !== 1 || item?.jsonrpc !== '2.0' || item.error || !item.result)
       throw new QueryError('公共节点查询失败。')
     return item.result
   }
   if (quantity(result(1)) !== 1n) throw new QueryError('公共节点网络错误。')
   const raw = result(2) as { oldestBlock?: unknown; baseFeePerGas?: unknown }
-  const fees = raw.baseFeePerGas
-  if (!Array.isArray(fees) || fees.length !== 13) throw new QueryError('基础费历史不完整。')
+  const baseFees = raw.baseFeePerGas
+  if (!Array.isArray(baseFees) || baseFees.length !== 13) throw new QueryError('基础费历史不完整。')
   const block = blockOf(result(3))
   if (block.timestamp > now + 60_000 || now - block.timestamp >= quoteLifetime)
     throw new QueryError('节点区块时间异常。')
@@ -75,9 +83,12 @@ export function publicFees(batch: unknown, now = Date.now()) {
   // Two latest reads can straddle a block boundary. Retry that case only.
   if (number === block.number + 1n || number === block.number - 1n)
     throw new HeadChanged('区块高度发生变化。')
-  return {
-    number: block.number,
-    timestamp: block.timestamp,
-    value: prices(raw, block.number, quantity(block.baseFee)),
+  const fees = prices(raw, block.number, quantity(block.baseFee))
+  let spot: EthPrice | undefined
+  try {
+    spot = decodePrice(result(4), result(5), now)
+  } catch {
+    // Some RPCs reject eth_call but still return valid fee history.
   }
+  return { number: block.number, timestamp: block.timestamp, value: { ...fees, spot } }
 }

@@ -4,6 +4,20 @@ import { encodeAbiParameters, zeroAddress, toHex } from 'viem'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const box = (p: Page, name: string) => p.getByRole('textbox', { name, exact: true })
 const one = '0x0000000000000000000000000000000000000001'
+const feed = '0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419'
+function priceRound(age = 0) {
+  const time = BigInt(Math.floor(Date.now() / 1000) - age)
+  return encodeAbiParameters(
+    [
+      { type: 'uint80' },
+      { type: 'int256' },
+      { type: 'uint256' },
+      { type: 'uint256' },
+      { type: 'uint80' },
+    ],
+    [1n, 2000n * 10n ** 8n, time, time, 1n],
+  )
+}
 const forward = encodeAbiParameters(
   [{ type: 'bytes' }, { type: 'address' }],
   [toHex(1n, { size: 32 }), zeroAddress],
@@ -20,7 +34,7 @@ declare global {
 }
 async function openReader(page: Page, tool: string) {
   await page.addInitScript(
-    ({ one, forward, reverse }) => {
+    ({ one, forward, reverse, feed, round }) => {
       const events = new Map<string, Set<() => void>>()
       const mock: Window['readerTest'] = {
         mode: '',
@@ -61,7 +75,12 @@ async function openReader(page: Page, tool: string) {
               throw Error('PRIVATE')
             }
             if (method === 'eth_call') {
-              const data = (params[0] as { data: string }).data
+              const { to, data } = params[0] as { to: string; data: string }
+              if (to === feed) {
+                if (mock.mode === 'no-price') throw Error('Feed unavailable')
+                if (data === '0xfeaf968c') return round
+                if (data === '0x313ce567') return '0x' + '8'.padStart(64, '0')
+              }
               if (data.startsWith('0xb7d6ca64')) return reverse
               if (data.startsWith('0xa1472844')) return forward
               if (data === '0x313ce567') return '0x' + '6'.padStart(64, '0')
@@ -72,7 +91,7 @@ async function openReader(page: Page, tool: string) {
         },
       })
     },
-    { one, forward, reverse },
+    { one, forward, reverse, feed, round: priceRound() },
   )
   await page.goto(tool ? '/#/' + tool : '/')
   if (tool === 'gas' || tool === 'ens') await button(page, '钱包节点').click()
@@ -129,6 +148,11 @@ test('Gas 估算和网络切换清除报价', async ({ page }) => {
   await openReader(page, 'gas')
   await button(page, '刷新 Gas').click()
   await expect(page.getByText('0.000042', { exact: true })).toBeVisible()
+  await expect(page.getByText('≈ $0.084 USD', { exact: true })).toBeVisible()
+  await box(page, 'Gas 用量').fill('100000')
+  await expect(page.getByText('≈ $0.40 USD', { exact: true })).toBeVisible()
+  await box(page, 'Gas 用量').fill('0')
+  await expect(page.getByText(/≈ \$/)).toHaveCount(0)
   await box(page, 'Gas 用量').fill('100000')
   await expect(page.getByText('0.0002', { exact: true })).toBeVisible()
   await page.evaluate(() => window.readerTest.change())
@@ -232,6 +256,8 @@ test('首页默认显示 Gas Tracker，用量在图表和费用之间', async ({
             baseFeePerGas: '0x3b9aca00',
           },
         },
+        { jsonrpc: '2.0', id: 5, result: toHex(8n, { size: 32 }) },
+        { jsonrpc: '2.0', id: 4, result: priceRound(73 * 60) },
         { jsonrpc: '2.0', id: 1, result: requests.length === 1 ? '0x1' : '0x5' },
       ],
     })
@@ -247,6 +273,18 @@ test('首页默认显示 Gas Tracker，用量在图表和费用之间', async ({
       { jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] },
       { jsonrpc: '2.0', id: 2, method: 'eth_feeHistory', params: ['0xc', 'latest', [10, 50, 90]] },
       { jsonrpc: '2.0', id: 3, method: 'eth_getBlockByNumber', params: ['latest', false] },
+      {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'eth_call',
+        params: [{ to: feed, data: '0xfeaf968c' }, 'latest'],
+      },
+      {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'eth_call',
+        params: [{ to: feed, data: '0x313ce567' }, 'latest'],
+      },
     ],
   ])
   const chart = await page.locator('[aria-label="历史基础费"]').boundingBox()
@@ -254,7 +292,13 @@ test('首页默认显示 Gas Tracker，用量在图表和费用之间', async ({
   const fees = await page.getByText('低 · P10').boundingBox()
   expect(chart!.y + chart!.height).toBeLessThan(usage!.y)
   expect(usage!.y + usage!.height).toBeLessThan(fees!.y)
-  await page.clock.fastForward(301000)
+  await expect(page.getByText('ETH/USD · $2000', { exact: true })).toBeVisible()
+  await expect(page.getByText('≈ $0.042 USD', { exact: true })).toHaveCount(3)
+  await page.clock.fastForward(121000)
+  await expect(page.getByText('Chainlink 报价已过期')).toBeVisible()
+  await expect(page.getByText('≈ $0.042 USD', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('中 · P50')).toBeVisible()
+  await page.clock.fastForward(180000)
   await expect(page.getByRole('alert')).toContainText('报价已超过')
   await expect(page.getByText('中 · P50')).toHaveCount(0)
   await button(page, '刷新 Gas').click()
@@ -326,4 +370,42 @@ test('Resolvio 限流和响应名称异常均不产生可复制的旧数据', as
   await expect(page.getByRole('alert')).toContainText('名称与查询不一致')
   await expect(button(page, '复制ETH 地址')).toHaveCount(0)
   expect(count).toBe(2)
+})
+
+test('行情失败保留 ETH，自动刷新保留手动价格，可切回链上价格', async ({ page }) => {
+  await page.clock.install()
+  await openReader(page, 'gas')
+  await page.evaluate(() => {
+    window.readerTest.mode = 'no-price'
+  })
+  await button(page, '刷新 Gas').click()
+  await expect(page.getByText('Chainlink 报价不可用或已过期')).toBeVisible()
+  await expect(page.getByText('0.000042', { exact: true })).toBeVisible()
+  const calls = await page.evaluate(() => window.readerTest.calls)
+  await button(page, '手动输入价格').click()
+  const input = box(page, 'ETH/USD 手动价格')
+  await input.fill('2500')
+  await expect(page.getByText('≈ $0.105 USD', { exact: true })).toBeVisible()
+  await box(page, 'Gas 用量').fill('100000')
+  await expect(page.getByText('≈ $0.50 USD', { exact: true })).toBeVisible()
+  await input.fill('0')
+  await expect(page.getByText(/≈ \$/)).toHaveCount(0)
+  await expect(page.getByRole('alert')).toContainText('请输入大于 0')
+  await input.fill('2500')
+  expect(await page.evaluate(() => window.readerTest.calls)).toEqual(calls)
+  await page.evaluate(() => {
+    window.readerTest.mode = ''
+  })
+  await page.getByRole('checkbox').check()
+  await page.clock.fastForward(16000)
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.readerTest.calls.filter((m) => m === 'eth_feeHistory').length),
+    )
+    .toBe(2)
+  await expect(input).toHaveValue('2500')
+  await expect(page.getByText('≈ $0.50 USD', { exact: true })).toBeVisible()
+  await button(page, '恢复 Chainlink').click()
+  await expect(page.getByText('ETH/USD · $2000', { exact: true })).toBeVisible()
+  await expect(page.getByText('≈ $0.40 USD', { exact: true })).toBeVisible()
 })

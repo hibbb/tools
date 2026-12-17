@@ -84,7 +84,9 @@ function PublicGas({ children, placeholder }: Props) {
             {quote === undefined ? '查询中…' : '刷新 Gas'}
           </button>
         </div>
-        <p>打开时自动查询一次。公共节点可见 IP，仅查询链 ID、最新区块和费用历史，无需钱包。</p>
+        <p>
+          打开时自动查询一次。公共节点可见 IP，查询主网区块、费用和 Chainlink 参考价，无需钱包。
+        </p>
         <label className={css.check}>
           <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />每 15
           秒刷新，后台暂停
