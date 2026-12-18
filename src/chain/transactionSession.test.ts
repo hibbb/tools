@@ -37,7 +37,7 @@ test('钱包等待期间已有可恢复记录，哈希补填后不能重复开�
     record = await first.begin('intent')
   expect(make().read()).toEqual(record)
   await expect(make().begin('duplicate')).rejects.toThrow(/未完成/)
-  const sent = first.update(record, 'pending', hash)
+  const sent = first.update(record, 'pending', padHex('0xAA'))
   expect(make().read()).toEqual(sent)
   expect(sent.hash).toBe(hash)
   make().remove(sent.id)

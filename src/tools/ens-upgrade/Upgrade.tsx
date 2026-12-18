@@ -22,18 +22,22 @@ import {
 } from './contracts'
 import { separateManager, type MigrationChoice, type ReceiptPlan } from './inspect'
 import { ensSessions, loadDraft, saveDraft, clearDraft, type Draft } from './session'
-import { validTransactionHash, type TransactionSession } from '../../chain/transactionSession'
+import {
+  transactionHash,
+  validTransactionHash,
+  type TransactionSession,
+} from '../../chain/transactionSession'
 import { inspectName, type NameInfo } from './nameInfo'
 import { alchemyEnabled, alchemyProvider, publicProvider } from './publicProvider'
-import { RecordEditor, RecordList } from './RecordEditor'
-import { supportedResolver } from './records'
+import { addressSummary, AddressChanges, RecordEditor, RecordList } from './RecordEditor'
+import { defaultCoin, supportedResolver } from './records'
 import { confirm, preview, request, type Review } from './transaction'
 import styles from './Upgrade.module.css'
 
 type Pending = {
   session: TransactionSession<ReceiptPlan>
   provider?: Provider
-  status: 'waiting' | 'paused' | 'failed' | 'success'
+  status: 'waiting' | 'paused' | 'included' | 'failed' | 'success'
   restored?: boolean
   note?: string
 }
@@ -83,7 +87,12 @@ function Details({ review }: { review: Review }) {
       </div>
       <div className={styles.compact}>
         <Result label="迁移后所有者" value={plan.owner} />
-        <AddressResult label="迁移后 ETH 地址" address={plan.destination} />
+        <Result
+          label="迁移后 ETH 地址"
+          display={addressSummary(plan.records, 60n)}
+          value={plan.destination === zeroAddress ? undefined : plan.destination}
+        />
+        {plan.records.length > 0 && <AddressChanges plan={plan} />}
         {plan.oldDestination !== plan.destination && (
           <AddressResult label="原 ETH 地址" address={plan.oldDestination} empty="未设置或未核实" />
         )}
@@ -114,6 +123,7 @@ function Details({ review }: { review: Review }) {
       </p>
       {!!plan.records.length && (
         <>
+          <p>新解析器由当前持有人管理，日后转让名称时权限不会自动转移。</p>
           <h3>迁移后记录 · {plan.records.length} 条</h3>
           <RecordList records={plan.records} />
         </>
@@ -213,8 +223,9 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
   )
   const [manualHash, setManualHash] = useState('')
   const activeRun = useRef<{ controller: AbortController; signing: boolean } | undefined>(undefined)
-  const locked = tracking?.status === 'waiting' || tracking?.status === 'paused'
-  const guarded = locked || busy === '等待钱包确认'
+  const included = tracking?.status === 'included'
+  const locked = tracking?.status === 'waiting' || tracking?.status === 'paused' || included
+  const guarded = (locked && !included) || busy === '等待钱包确认'
   const done = tracking?.status === 'success'
   const prepared = done && tracking.session.payload.action === 'prepare'
   function updateDraft(patch: Partial<Draft>) {
@@ -324,6 +335,8 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
             setError('本地保存失败，请复制部署交易哈希和记录清单。')
           }
           restorePrepared(saved)
+        } else if (status === 'included') {
+          saved = saveHash(saved, hash)
         } else if (status === 'success' || status === 'failed') {
           try {
             ensSessions.remove(saved.id)
@@ -393,16 +406,24 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
   function checkInfo(discover = false, selectors = extraSelectors, keepMode = false) {
     void run(discover ? '正在查找解析记录' : '正在读取名称信息', async (valid, signal) => {
       const provider = wallet?.provider ?? (alchemyEnabled ? alchemyProvider : publicProvider)
-      const result = await inspectName(provider, input, discover, selectors, signal)
+      const keys = [...selectors]
+      if (prepared) {
+        keys.push(...entries)
+        for (const coin of tracking.session.payload.coins) keys.push({ kind: 'address', coin })
+      }
+      const result = await inspectName(provider, input, discover, keys, signal)
       if (valid()) {
-        setInfo(result)
-        const restoring = resumeDraft.current || prepared
-        const keep =
-          restoring && mode === 'preserve' && supportedResolver(result.resolver) && !!entries.length
         const supports = !!supportedResolver(result.resolver)
+        if (prepared && (!supports || result.status !== 'v1')) {
+          setInfo(undefined)
+          throw new UpgradeError('原名称或解析器已变化，请核对已部署的清单及链上状态。')
+        }
+        setInfo(result)
+        const restoring = (resumeDraft.current || prepared) && entries.length > 0
+        const strategy = keepMode || restoring ? mode : 'preserve'
         updateDraft({
-          entries: keep ? entries : result.records,
-          mode: supports && (restoring || keepMode) ? mode : supports ? 'preserve' : 'discard',
+          entries: restoring && mode === 'preserve' && supports ? entries : result.records,
+          mode: supports ? strategy : 'discard',
         })
         resumeDraft.current = false
         setAllowPartial(false)
@@ -445,11 +466,13 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
       setTracking({ session: saved, provider, status: 'waiting' })
       setBusy('等待钱包确认')
       try {
-        const hash = await provider.request({
-          method: 'eth_sendTransaction',
-          params: [request(checked)],
-        })
-        if (!validTransactionHash(hash)) throw Error()
+        const hash = transactionHash(
+          await provider.request({
+            method: 'eth_sendTransaction',
+            params: [request(checked)],
+          }),
+        )
+        if (!hash) throw Error()
         saved = saveHash(saved, hash)
         setTracking({
           session: saved,
@@ -487,11 +510,13 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
   }
   function resumeTransaction() {
     if (!tracking || !wallet || wallet.account !== tracking.session.payload.owner) return
-    const hash = manualHash.trim() || tracking.session.hash
-    if (!validTransactionHash(hash)) return
+    const hash = transactionHash(manualHash.trim() || tracking.session.hash)
+    if (!hash) return
     setTracking({
       ...tracking,
-      session: saveHash(tracking.session, hash),
+      session: tracking.session.hash
+        ? { ...tracking.session, hash }
+        : saveHash(tracking.session, hash),
       provider: wallet.provider,
       status: 'waiting',
       note: undefined,
@@ -535,12 +560,12 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
         </p>
         <p>
           保留解析需先部署解析器、再迁移，共两笔交易。放弃解析只需一笔。预览有效期{' '}
-          {transactionPreviewMinutes} 分钟，单笔最高网络费限制为 0.01 ETH。
+          {transactionPreviewMinutes} 分钟，应用单笔请求上限为 0.01 ETH，实际费用上限请在钱包核对。
         </p>
         <p>如第一笔部署成功后中断，可以用部署交易哈希和同一记录清单恢复，无需重复部署。</p>
         <p>
-          第三方查询服务可能看到
-          IP、名称哈希和公开地址。钱包历史日志查询失败时才启用备用历史索引，工具会核对区块和权限。
+          第三方查询服务可能看到 IP、名称哈希和公开地址。V2
+          全局授权使用两个来源核对，其他历史日志在钱包查询失败时使用备用来源。
         </p>
         <p>
           <a href="https://app.ens.domains/" target="_blank" rel="noopener noreferrer">
@@ -671,18 +696,20 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                   ) : (
                     <>
                       <div className={styles.inline}>
-                        <p>
-                          {info.complete
-                            ? `已发现 ${info.records.length} 条标准记录`
-                            : '常用记录 · 尚未完整发现'}
+                        <p role="status">
+                          已查到 {info.records.length} 条记录{info.complete ? '' : ' · 可能不完整'}
                         </p>
                         <button
                           className="quiet"
-                          title="重新读取并重置拟写入清单"
+                          title={
+                            prepared
+                              ? '复查原解析，已部署的清单保持不变'
+                              : '重新读取并重置拟写入清单'
+                          }
                           disabled={disabled}
                           onClick={() => checkInfo(true, extraSelectors, true)}
                         >
-                          发现全部记录
+                          {prepared ? '复查全部原记录' : '发现全部记录'}
                         </button>
                       </div>
                       <Notice message={info.failed.join('，')} />
@@ -690,7 +717,15 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                         <Notice message={'暂不能自动复制：' + info.unsupported.join('，')} />
                       )}
 
-                      <p>部署新解析器并迁移，共两笔交易。</p>
+                      <p>
+                        {prepared
+                          ? '已部署清单只读。请核对与原解析的差异，再迁移名称。'
+                          : '部署新解析器并迁移，共两笔交易。'}
+                      </p>
+                      {!info.complete &&
+                        entries.some((r) => r.kind === 'address' && r.coin === defaultCoin) && (
+                          <Notice message="存在默认 EVM 地址。遗漏或移除其他链的独立地址可能改变收款人。" />
+                        )}
                       <RecordEditor
                         records={entries}
                         original={info.records}
@@ -703,19 +738,23 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                           clear()
                         }}
                       />
-                      {!info.complete && (
-                        <label className={css.check}>
-                          <input
-                            type="checkbox"
-                            checked={allowPartial}
-                            disabled={disabled}
-                            onChange={(e) => {
-                              clear()
-                              setAllowPartial(e.target.checked)
-                            }}
-                          />
-                          理解当前清单可能不完整，仅保留已确认的记录。
-                        </label>
+                      {info.addressFailure ? (
+                        <Notice message="地址或清单读取失败，请重新检查后再保留解析。" />
+                      ) : (
+                        !info.complete && (
+                          <label className={css.check}>
+                            <input
+                              type="checkbox"
+                              checked={allowPartial}
+                              disabled={disabled}
+                              onChange={(e) => {
+                                clear()
+                                setAllowPartial(e.target.checked)
+                              }}
+                            />
+                            理解当前清单可能不完整，仅保留已确认的记录。
+                          </label>
+                        )
                       )}
                     </>
                   )}
@@ -745,7 +784,8 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                           wallet.account !== info.owner ||
                           disabled ||
                           (mode === 'preserve' &&
-                            (!supportedResolver(info.resolver) ||
+                            (info.addressFailure ||
+                              !supportedResolver(info.resolver) ||
                               !entries.length ||
                               (!info.complete && !allowPartial))) ||
                           (!!proof.trim() && !validTransactionHash(proof.trim()))
@@ -805,15 +845,17 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                   ? tracking.session.hash
                     ? '等待链上核验'
                     : '等待钱包确认'
-                  : done
-                    ? prepared
-                      ? tracking.restored
-                        ? '已恢复解析器部署进度'
-                        : '解析器已准备，名称仍在 V1'
-                      : '升级成功 · ENSv2'
-                    : tracking.status === 'failed'
-                      ? '交易已回退'
-                      : '交易结果待核实'}
+                  : included
+                    ? '已收录 · 等待最终确认'
+                    : done
+                      ? prepared
+                        ? tracking.restored
+                          ? '已恢复解析器部署进度'
+                          : '解析器已准备，名称仍在 V1'
+                        : '升级成功 · ENSv2'
+                      : tracking.status === 'failed'
+                        ? '交易已回退'
+                        : '交易结果待核实'}
               </h2>
               <p>
                 <bdi>{tracking.session.payload.name.name}</bdi> ·{' '}
@@ -860,9 +902,13 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                   )}
                 </>
               )}
-              {tracking.status === 'paused' && (
+              {(tracking.status === 'paused' || included) && (
                 <>
-                  <Notice message={tracking.note || '请核对钱包交易记录，确认前请勿重复发送。'} />
+                  {included ? (
+                    <p>迁移结果已核验，尚未取得主网最终确认。请稍后重新核验，勿重复发送。</p>
+                  ) : (
+                    <Notice message={tracking.note || '请核对钱包交易记录，确认前请勿重复发送。'} />
+                  )}
                   <label>
                     {tracking.session.hash ? '替换交易哈希（如有）' : '钱包中的交易哈希'}
                     <input

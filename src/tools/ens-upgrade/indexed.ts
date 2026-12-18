@@ -1,6 +1,6 @@
 import { toHex } from 'viem'
 import { blockOf } from '../../chain/read'
-import { check } from './contracts'
+import { contracts, check, UpgradeError } from './contracts'
 import { filteredLogs, type GetLogs } from './history'
 import { read, type Snapshot } from './node'
 import type { Provider } from '../../wallet'
@@ -55,8 +55,67 @@ export type HistoryCache = {
 export function newHistoryCache(): HistoryCache {
   return { prefixes: new Map(), source: 'blockscout' }
 }
+// Approval scans must agree across two sources even for an empty result.
+// Indexers may lag, so use them only for the prefix; recent blocks need direct RPC.
+async function verifiedApprovals(
+  s: Snapshot,
+  filter: Parameters<GetLogs>[0],
+  prefix?: HistoryPrefix,
+) {
+  const { block, signal, rpc } = s
+  const logs = [...(prefix?.logs ?? [])]
+  let anchor: Anchor | undefined = prefix && { tag: prefix.tag, hash: prefix.hash }
+  const compare = async (range: typeof filter, head: Anchor, recent: boolean) => {
+    const sources = [
+      () => rpc('eth_getLogs', [range], 10000),
+      ...(recent
+        ? [() => queryWorker({ recent: true, filter: range, hash: head.hash, anchor }, signal)]
+        : (['blockscout', 'routescan'] as const).map(
+            (source) => () => queryWorker({ source, filter: range, hash: head.hash }, signal),
+          )),
+      ...((recent ? alchemyEnabled : alchemyHistory)
+        ? [() => alchemyLogs(alchemyProvider, range, head, anchor, !recent, signal)]
+        : []),
+    ]
+    let first: ReturnType<typeof filteredLogs> | undefined
+    for (const fetch of sources) {
+      let rows: ReturnType<typeof filteredLogs>
+      try {
+        rows = filteredLogs(await fetch(), range)
+      } catch {
+        signal?.throwIfAborted()
+        continue
+      }
+      if (!first) {
+        first = rows
+        continue
+      }
+      const prior = first
+      const identity = (l: (typeof rows)[number]) =>
+        [l.blockNumber, l.logIndex, l.transactionHash, ...l.topics, l.data].join(':').toLowerCase()
+      check(
+        rows.length === first.length &&
+          rows.every((row, j) => identity(row) === identity(prior[j]!)),
+        'V2 全局授权日志来源不一致，请暂停升级。',
+      )
+      logs.push(...rows)
+      return
+    }
+    throw new UpgradeError('无法从两个来源核对 V2 全局授权，请稍后重试或更换钱包节点。')
+  }
+  if (!prefix && block.number - BigInt(filter.fromBlock) > 32n) {
+    const end = block.number - 32n
+    const historical = blockOf(await rpc('eth_getBlockByNumber', [toHex(end), false]))
+    check(historical.number === end, 'V2 授权历史区块不一致。')
+    await compare({ ...filter, toBlock: historical.tag }, historical, false)
+    anchor = historical
+  }
+  const fromBlock = anchor ? toHex(BigInt(anchor.tag) + 1n) : filter.fromBlock
+  await compare({ ...filter, fromBlock }, block, true)
+  return logs
+}
 // Keep complete, block-anchored results so signing only needs the new suffix.
-// A wallet that can read the full range never contacts a third-party indexer.
+// Only V2 approvals require corroboration when the wallet supports full history.
 export function preferredLogs(s: Snapshot, cache: HistoryCache = newHistoryCache()): GetLogs {
   const { block, rpc, signal } = s
   const boundary = block.number > 32n ? block.number - 32n : 0n
@@ -86,6 +145,8 @@ export function preferredLogs(s: Snapshot, cache: HistoryCache = newHistoryCache
       }
       if (!prefix) cache.prefixes.delete(id)
     }
+
+    if (filter.address === contracts.v2) return save(await verifiedApprovals(s, filter, prefix))
 
     let walletFailed = false
     if (!prefix && (short || !cache.walletHistoryUnavailable)) {

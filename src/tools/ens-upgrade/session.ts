@@ -1,5 +1,9 @@
 import { getAddress, zeroAddress, type Address } from 'viem'
-import { transactionStore, validTransactionHash } from '../../chain/transactionSession'
+import {
+  transactionHash,
+  transactionStore,
+  validTransactionHash,
+} from '../../chain/transactionSession'
 import {
   contracts,
   identity,
@@ -9,7 +13,7 @@ import {
   importRecords,
   type RecordEntry,
 } from './contracts'
-import { ethDestination } from './records'
+import { addressCoins, commonSelectors, ethDestination } from './records'
 import type { ReceiptPlan } from './inspect'
 
 function addr(value: unknown): Address {
@@ -33,6 +37,7 @@ export function encodePlan(p: ReceiptPlan) {
     primary: p.primary,
     nextResolver: p.nextResolver,
     action: p.action,
+    coins: p.coins.map(String),
     records: exportRecords(p.records),
     prepared: p.prepared,
   }
@@ -67,6 +72,21 @@ export function decodePlan(value: unknown): ReceiptPlan {
     (v.action === 'migrate' && records.length > 0 && !validTransactionHash(v.prepared))
   )
     throw Error()
+  const extra = v.coins ?? []
+  if (
+    !Array.isArray(extra) ||
+    extra.length > 256 ||
+    extra.some(
+      (c) => typeof c !== 'string' || !/^(0|[1-9]\d{0,77})$/.test(c) || BigInt(c) >= 2n ** 256n,
+    )
+  )
+    throw Error()
+  const coins = [
+    ...new Set([
+      ...addressCoins([...commonSelectors(), ...records]),
+      ...extra.map((c) => BigInt(c)),
+    ]),
+  ]
   // Reconstruct the only supported transaction from verified-shape public inputs.
   const tx =
     v.action === 'prepare'
@@ -85,7 +105,8 @@ export function decodePlan(value: unknown): ReceiptPlan {
     nextResolver,
     action: v.action,
     records,
-    prepared: v.prepared as ReceiptPlan['prepared'],
+    coins,
+    prepared: transactionHash(v.prepared),
     tx,
   }
 }
@@ -118,7 +139,7 @@ export function loadDraft(): Draft | undefined {
       input: identity(v.input).name,
       mode: v.mode,
       entries: importRecords(v.entries),
-      proof: v.proof,
+      proof: transactionHash(v.proof) ?? '',
     }
   } catch {
     return undefined
@@ -139,6 +160,7 @@ export function saveDraft(draft: Draft) {
       draftKey,
       JSON.stringify({
         ...draft,
+        proof: transactionHash(draft.proof) ?? '',
         input,
         entries: exportRecords(draft.entries),
         updatedAt: Date.now(),

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { validTransactionHash, type TransactionSession } from '../../chain/transactionSession'
+import { transactionHash, type TransactionSession } from '../../chain/transactionSession'
 import { wethSessions } from './session'
 import { CheckError, SessionError, type Direction } from './contract'
 import {
@@ -180,8 +180,10 @@ export function useWeth(onSession: (active: boolean) => void) {
       setTracking({ provider, session: saved, status: 'pending' })
       setActivity('等待钱包确认')
       try {
-        const hash = await provider.request({ method: 'eth_sendTransaction', params: [tx] })
-        if (!validTransactionHash(hash)) throw Error()
+        const hash = transactionHash(
+          await provider.request({ method: 'eth_sendTransaction', params: [tx] }),
+        )
+        if (!hash) throw Error()
         try {
           saved = wethSessions.update(saved, 'pending', hash)
         } catch {
@@ -261,8 +263,8 @@ export function useWeth(onSession: (active: boolean) => void) {
   }
   function resume(hashInput = '') {
     if (!tracking || !connection || connection.account !== tracking.session.payload.account) return
-    const hash = hashInput.trim() || tracking.session.hash
-    if (!validTransactionHash(hash)) return
+    const hash = transactionHash(hashInput.trim() || tracking.session.hash)
+    if (!hash) return
     let saved = tracking.session
     try {
       saved = wethSessions.update(saved, 'pending', hash)

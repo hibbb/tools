@@ -9,11 +9,13 @@ import {
   type Hex,
 } from 'viem'
 import type { Wallet, Provider } from '../../wallet'
-import { quantity } from '../../chain/read'
+import { transactionHash } from '../../chain/transactionSession'
+import { blockOf, quantity } from '../../chain/read'
 import { transactionPreviewLifetime } from '../../chain/transactionTiming'
 import { check, contracts as c, prepareResolver, UpgradeError } from './contracts'
 import {
   accountDelegate,
+  checkApproval,
   inspect,
   resolution,
   separateManager,
@@ -28,7 +30,7 @@ import { inclusion, session, snapshot, same, type Snapshot } from './node'
 import { readName, checkInfo, state } from './nameInfo'
 import { sameRecords, verifyRecords } from './records'
 import { preferredLogs, newHistoryCache, type HistoryCache } from './indexed'
-import { childNodes, tokenOperators, filteredLogs } from './history'
+import { childNodes, filteredLogs } from './history'
 
 export type Review = {
   plan: Plan
@@ -64,11 +66,22 @@ export function unchanged(a: Plan, b: Plan) {
 }
 
 // A V1 manager can edit records while the wallet node scans historical events.
-async function recheckSource(w: Wallet, plan: Plan, checkedBlock: bigint, signal?: AbortSignal) {
+async function recheckSource(
+  w: Wallet,
+  plan: Plan,
+  anchor: Snapshot['block'],
+  signal?: AbortSignal,
+) {
   const s = await snapshot(w.provider, signal)
-  check(s.block.number >= checkedBlock, '节点高度落后，请重新检查。')
+  const checkedBlock = anchor.number
+  check(
+    s.block.number > checkedBlock ||
+      (s.block.number === checkedBlock && s.block.hash === anchor.hash),
+    '节点落后或区块已变化，请重新检查。',
+  )
   check((await accountDelegate(s, plan.owner)) === plan.delegate, '账户委托已变化，请重新检查。')
   const current = await readName(s, plan.name)
+  await checkApproval(s, plan.name, plan.wrapped)
   if (plan.choice.info) checkInfo(plan.choice.info, current)
   else
     check(
@@ -83,10 +96,14 @@ async function recheckSource(w: Wallet, plan: Plan, checkedBlock: bigint, signal
   if (s.block.number > checkedBlock) {
     const getLogs = preferredLogs(s)
     const from = checkedBlock + 1n
-    const operators = await tokenOperators(getLogs, plan.owner, s.block.number, from)
-    check(!operators.length, 'V2 全局授权已变化，请重新预览。')
+    await verifyV2Operators(s, plan.owner, getLogs, from)
     const children = await childNodes(getLogs, plan.name, s.block.number, from)
     check(!children.length, '子名称状态已变化，请重新预览。')
+    if (plan.records.length) await s.verify('universal', 'factory', 'implementation')
+    if (plan.prepared) {
+      check(plan.created, '缺少解析器部署区块。')
+      await verifyPrepared(s, plan, plan.created, plan.prepared)
+    }
     if (plan.choice.mode === 'preserve' && plan.resolver !== zeroAddress) {
       const filter = {
         address: plan.resolver,
@@ -179,8 +196,8 @@ export async function preview(
   check(review.gas * review.fee <= parseEther('0.01'), '单笔最高网络费超过 0.01 ETH，请稍后再试。')
   check(review.gas * review.fee <= quantity(funds), 'ETH 余额不足以支付最高网络费。')
   check(units <= review.gas && base + review.tip <= review.fee, '网络费已变化，请重新预览。')
+  if (previous) await recheckSource(w, plan, block, signal)
   await s.finish()
-  if (previous) await recheckSource(w, plan, block.number, signal)
   await session(w, signal)
   check(
     Date.now() < review.expires && Math.abs(Date.now() - block.timestamp) < 180000,
@@ -212,7 +229,7 @@ export async function confirm(p: Provider, hash: Hex, plan: ReceiptPlan, signal?
   )
   if (plan.action === 'prepare') {
     await s.verify('factory', 'implementation')
-    await verifyPrepared(s, nextResolver, owner, name, plan.records, receipt.block.tag, hash)
+    await verifyPrepared(s, plan, receipt.block.tag, hash)
   } else {
     await s.verify('v2', 'registrar', 'registry')
     const slot = await state(s, name)
@@ -221,7 +238,7 @@ export async function confirm(p: Provider, hash: Hex, plan: ReceiptPlan, signal?
         l &&
         !l.removed &&
         same(l.address, c.v2) &&
-        l.transactionHash === hash &&
+        transactionHash(l.transactionHash) === transactionHash(hash) &&
         l.topics?.length === 4 &&
         l.topics[0] ===
           toEventSelector('TransferSingle(address,address,address,uint256,uint256)') &&
@@ -266,29 +283,37 @@ export async function confirm(p: Provider, hash: Hex, plan: ReceiptPlan, signal?
         preparation?.success && preparation.block.number <= s.block.number,
         '解析器准备交易未能再次核实。',
       )
-      await verifyPrepared(
-        s,
-        nextResolver,
-        owner,
-        name,
-        plan.records,
-        preparation.block.tag,
-        plan.prepared,
-      )
-      await verifyRecords(s, name, nextResolver, plan.records, true)
-    }
-    if (destination !== zeroAddress && destination === plan.oldDestination) {
+      await verifyPrepared(s, plan, preparation.block.tag, plan.prepared)
+      await verifyRecords(s, name, nextResolver, plan.records, plan.coins, true)
       try {
-        check(
-          (await resolution(s, name, destination, nextResolver)) === plan.primary ||
-            plan.primary === undefined,
-          '主名称状态已变化。',
-        )
+        const unchangedAddress = destination === plan.oldDestination
+        const primary = await resolution(s, name, destination, nextResolver, unchangedAddress)
+        if (unchangedAddress && plan.primary !== undefined)
+          check(primary === plan.primary, '主名称状态已变化。')
       } catch {
         throw new UpgradeError('名称已迁移，收款地址或主名称尚未核实。请暂停使用该名称收款并复查。')
       }
     }
   }
   await s.finish()
+  const anchored = blockOf(await s.rpc('eth_getBlockByNumber', [receipt.block.tag, false]))
+  check(
+    anchored.number === receipt.block.number && anchored.hash === receipt.block.hash,
+    '回执区块发生变化，请重新核验。',
+  )
+  if (plan.action === 'migrate') {
+    try {
+      const final = blockOf(await s.rpc('eth_getBlockByNumber', ['finalized', false]))
+      if (
+        final.number < receipt.block.number ||
+        final.number > s.block.number ||
+        (final.number === receipt.block.number && final.hash !== receipt.block.hash)
+      )
+        return 'included'
+    } catch {
+      signal?.throwIfAborted()
+      return 'included'
+    }
+  }
   return 'success'
 }

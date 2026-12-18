@@ -9,7 +9,7 @@ import {
 } from 'viem'
 import { getEnsName, normalize, packetToBytes } from 'viem/ens'
 import type { Wallet } from '../../wallet'
-import { validTransactionHash } from '../../chain/transactionSession'
+import { validTransactionHash, transactionHash } from '../../chain/transactionSession'
 import {
   abi,
   check,
@@ -18,6 +18,7 @@ import {
   migration,
   prepareResolver,
   canonicalRecords,
+  evmCoin,
   type RecordEntry,
   resolverRoles,
   UpgradeError,
@@ -28,6 +29,7 @@ import { preferredLogs, type HistoryCache } from './indexed'
 import { logsOf, tokenOperators, childNodes, type GetLogs } from './history'
 import { checkInfo, readName, type NameInfo } from './nameInfo'
 import {
+  addressCoins,
   discoverSelectors,
   commonSelectors,
   ethDestination,
@@ -49,6 +51,7 @@ import { inclusion, same, session, snapshot, type Snapshot, type Tx } from './no
 export type Plan = {
   choice: MigrationChoice
   records: RecordEntry[]
+  coins: bigint[]
   sourceRecords: RecordEntry[]
   oldDestination: Address
   name: Name
@@ -64,6 +67,7 @@ export type Plan = {
   nextResolver: Address
   action: 'prepare' | 'migrate'
   tx: Tx
+  created?: Hex
   prepared?: Hex
 }
 
@@ -81,6 +85,7 @@ export type ReceiptPlan = Pick<
   | 'nextResolver'
   | 'action'
   | 'tx'
+  | 'coins'
   | 'records'
   | 'prepared'
 >
@@ -101,15 +106,21 @@ export async function accountDelegate(s: Snapshot, owner: Address) {
   return c.metamask
 }
 
-export async function verifyV2Operators(s: Snapshot, owner: Address, getLogs: GetLogs) {
-  const operators = await tokenOperators(getLogs, owner, s.block.number)
-  for (const operator of operators) {
+export async function verifyV2Operators(
+  s: Snapshot,
+  owner: Address,
+  getLogs: GetLogs,
+  from?: bigint,
+) {
+  const candidates = new Set<Address>()
+  const operators = await tokenOperators(getLogs, owner, s.block.number, from, candidates)
+  for (const operator of candidates) {
     const approved = await s.client.readContract({
       ...s.call(c.v2),
       functionName: 'isApprovedForAll',
       args: [owner, operator],
     })
-    check(approved, 'V2 授权与历史不一致。')
+    check(approved === operators.includes(operator), 'V2 授权与历史不一致。')
   }
   check(!operators.length, '检测到 V2 全局授权，请先核对操作员。' + operators.join('，'))
 }
@@ -122,6 +133,7 @@ export async function resolution(
   name: Name,
   destination: Address,
   expected?: Address,
+  comparePrimary = true,
 ) {
   const [data, resolver] = await s.client.readContract({
     ...s.call(c.universal),
@@ -133,6 +145,7 @@ export async function resolution(
       decodeFunctionResult({ abi, functionName: 'addr', data }) === destination,
     '通用解析器返回的收款地址或解析器不一致。',
   )
+  if (destination === zeroAddress || !comparePrimary) return false
   try {
     const reverse = await getEnsName(s.client, {
       address: destination,
@@ -162,14 +175,12 @@ export async function resolution(
 
 export async function verifyPrepared(
   s: Snapshot,
-  proxy: Address,
-  owner: Address,
-  name: Name,
-  records: RecordEntry[],
+  plan: Pick<ReceiptPlan, 'nextResolver' | 'owner' | 'name' | 'records' | 'coins'>,
   created: Hex,
   hash: Hex,
 ) {
   const { call, client } = s
+  const { nextResolver: proxy, owner, name, records, coins } = plan
   const implementation = await client.readContract({
     ...call(c.factory),
     functionName: 'verifyContract',
@@ -189,7 +200,10 @@ export async function verifyPrepared(
   check(
     events.length > 0 &&
       events.every(
-        (l) => same(l.address, proxy) && l.transactionHash === hash && l.blockNumber === created,
+        (l) =>
+          same(l.address, proxy) &&
+          transactionHash(l.transactionHash) === transactionHash(hash) &&
+          l.blockNumber === created,
       ) &&
       roles === resolverRoles &&
       count === resolverRoles &&
@@ -197,7 +211,7 @@ export async function verifyPrepared(
       total === 1n,
     '解析器权限、记录关联或部署历史不符，请勿继续。',
   )
-  await verifyRecords(s, name, proxy, records)
+  await verifyRecords(s, name, proxy, records, coins)
 }
 
 export async function verifySourceRecords(
@@ -213,17 +227,18 @@ export async function verifySourceRecords(
   check(key, '暂不支持复制此解析器的记录。')
   await s.verify(key)
   const original = choice.info?.records ?? []
-  const selectors = [...original, ...choice.records]
-  let extra = commonSelectors()
+  const selectors = [
+    ...commonSelectors(),
+    ...(choice.info?.selectors ?? []),
+    ...original,
+    ...choice.records,
+  ]
   if (choice.info?.complete && getLogs) {
     const history = await discoverSelectors(s, info.name, resolver, getLogs)
     check(!history.unsupported.length, '发现尚不支持的解析记录，请重新检查。')
-    extra = [...extra, ...history.selectors]
+    selectors.push(...history.selectors)
   }
-  const source = await readEntries(s, info.name, resolver, [
-    ...selectors,
-    ...(choice.info?.complete && getLogs ? extra : []),
-  ])
+  const source = await readEntries(s, info.name, resolver, selectors)
   check(!source.failed.length, '原解析记录读取失败，请重新检查。')
   check(
     sameRecords(source.records, original),
@@ -232,6 +247,17 @@ export async function verifySourceRecords(
   return source.records
 }
 
+export async function checkApproval({ client, call }: Snapshot, name: Name, wrapped: boolean) {
+  const token = wrapped ? BigInt(name.node) : name.id
+  check(
+    (await client.readContract({
+      ...call(wrapped ? c.wrapper : c.registrar),
+      functionName: 'getApproved',
+      args: [token],
+    })) === zeroAddress,
+    '该名称存在单独授权，请先核对并撤销。',
+  )
+}
 async function build(
   s: Snapshot,
   w: Wallet,
@@ -263,7 +289,6 @@ async function build(
   check(!wrapped || same(manager, c.wrapper), '包装名称的注册表管理地址与 NameWrapper 不一致。')
   const delegate = await accountDelegate(s, owner)
   await s.verify('wrapper', 'receiver', 'grave', 'fallback', 'legacy')
-  const token = wrapped ? BigInt(name.node) : name.id
   if (wrapped) {
     const { fuses, wrapperExpiry } = current
     check((fuses & 1) === 0, '已锁定的名称需要专用迁移流程，请使用 ENS App。')
@@ -278,14 +303,7 @@ async function build(
       '包装权限或到期状态异常。',
     )
   }
-  check(
-    (await client.readContract({
-      ...call(wrapped ? c.wrapper : c.registrar),
-      functionName: 'getApproved',
-      args: [token],
-    })) === zeroAddress,
-    '该名称存在单独授权，请先核对并撤销。',
-  )
+  await checkApproval(s, name, wrapped)
   const choice = selected ?? { mode: 'discard', records: [] }
   check(selected || resolver === zeroAddress, '请选择原解析记录的处理方式。')
   if (choice.info) checkInfo(choice.info, current)
@@ -295,6 +313,19 @@ async function build(
     choice.mode === 'discard' || choice.info?.complete || choice.allowPartial,
     '记录发现不完整，请先确认保留范围。',
   )
+  if (choice.mode === 'preserve') {
+    check(!choice.info?.addressFailure, '原地址读取失败，请重新检查名称。')
+    check(records.length, '保留清单不能为空。放弃全部解析请明确选择放弃解析。')
+    for (const r of records) {
+      if (r.kind === 'address' && evmCoin(r.coin) && r.value === zeroAddress)
+        check(
+          choice.info?.records.some(
+            (old) => old.kind === 'address' && old.coin === r.coin && old.value === zeroAddress,
+          ),
+          '不能新增零地址。请核对收款地址或移除此条记录。',
+        )
+    }
+  }
   const getLogs = preferredLogs(s, cache)
   // New V2 all-token approvals affect every acquired name and must be known.
   await verifyV2Operators(s, owner, getLogs)
@@ -310,12 +341,15 @@ async function build(
   }
   const children = await childNodes(getLogs, name, block.number)
   for (const node of children) {
-    const owner = await client.readContract({
-      ...call(c.registry),
-      functionName: 'owner',
-      args: [node],
-    })
-    check(owner === zeroAddress, '检测到仍有所有者的子名称，请使用 ENS App。')
+    const [holder, childResolver] = await Promise.all(
+      (['owner', 'resolver'] as const).map((functionName) =>
+        client.readContract({ ...call(c.registry), functionName, args: [node] }),
+      ),
+    )
+    check(
+      holder === zeroAddress && childResolver === zeroAddress,
+      '子名称仍有所有者或解析器，请使用 ENS App。',
+    )
   }
   const sourceRecords = await verifySourceRecords(s, current, choice, getLogs)
   let oldDestination = zeroAddress as Address
@@ -338,7 +372,14 @@ async function build(
     if (destination !== zeroAddress && destination === oldDestination)
       primary = await resolution(s, name, destination)
   }
+  const coins = addressCoins([
+    ...commonSelectors(),
+    ...(choice.info?.selectors ?? []),
+    ...sourceRecords,
+    ...records,
+  ])
   const common = {
+    coins,
     choice,
     records,
     sourceRecords,
@@ -355,6 +396,7 @@ async function build(
     primary,
   }
   let nextResolver: Address = zeroAddress
+  let created: Hex | undefined
   let prepared: Hex | undefined
   if (records.length > 0) {
     const { salt, tx } = prepareResolver(name, owner, records)
@@ -373,10 +415,12 @@ async function build(
     prepared = proof
     const result = await inclusion(w.provider, proof, tx, s.signal)
     check(result?.success && result.block.number <= block.number, '未能核实解析器准备交易。')
-    await verifyPrepared(s, nextResolver, owner, name, records, result.block.tag, proof)
+    created = result.block.tag
+    await verifyPrepared(s, { ...common, nextResolver }, created, proof)
   } else check(!proof, '此名称不需要准备交易，请清空交易哈希。')
   return {
     ...common,
+    created,
     prepared,
     nextResolver,
     action: 'migrate',

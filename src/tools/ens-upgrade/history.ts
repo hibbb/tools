@@ -7,6 +7,7 @@ import {
   type Address,
   type Hex,
 } from 'viem'
+import { validTransactionHash } from '../../chain/transactionSession'
 import { quantity } from '../../chain/read'
 import { contracts as c, check, type Name } from './contracts'
 
@@ -36,7 +37,7 @@ export function logsOf(raw: unknown, end: bigint): Log[] {
         typeof l.address === 'string' &&
         /^0x[\da-f]{40}$/i.test(l.address) &&
         l.removed === false &&
-        /^0x[\da-f]{64}$/i.test(l.transactionHash) &&
+        validTransactionHash(l.transactionHash) &&
         Array.isArray(l.topics) &&
         l.topics.every((t: unknown) => typeof t === 'string' && /^0x[\da-f]{64}$/i.test(t)) &&
         typeof l.data === 'string' &&
@@ -96,7 +97,13 @@ export async function childNodes(getLogs: GetLogs, name: Name, end: bigint, from
   return [...nodes]
 }
 
-export async function tokenOperators(getLogs: GetLogs, owner: Address, end: bigint, from?: bigint) {
+export async function tokenOperators(
+  getLogs: GetLogs,
+  owner: Address,
+  end: bigint,
+  from?: bigint,
+  candidates?: Set<Address>,
+) {
   const topics = [
     toEventSelector('ApprovalForAll(address,address,bool)'),
     toHex(BigInt(owner), { size: 32 }),
@@ -116,6 +123,7 @@ export async function tokenOperators(getLogs: GetLogs, owner: Address, end: bigi
       '全局授权事件格式异常。',
     )
     const operator = getAddress('0x' + log.topics[2]!.slice(-40))
+    candidates?.add(operator)
     if (BigInt(log.data)) active.add(operator)
     else active.delete(operator)
   }

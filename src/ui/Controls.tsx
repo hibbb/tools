@@ -88,6 +88,7 @@ export function CopyButton({
 }
 
 export function Select({
+  className,
   name,
   value,
   options,
@@ -95,12 +96,18 @@ export function Select({
 }: {
   name: string
   value: string
+  className?: string
   options: ReadonlyArray<readonly [string, string]>
   onChange: (value: string) => void
 }) {
   return (
-    <div className="select">
-      <select aria-label={name} value={value} onChange={(e) => onChange(e.target.value)}>
+    <span className="select">
+      <select
+        className={className}
+        aria-label={name}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
         {options.map(([id, label]) => (
           <option key={id} value={id}>
             {label}
@@ -108,6 +115,6 @@ export function Select({
         ))}
       </select>
       <ChevronDown />
-    </div>
+    </span>
   )
 }

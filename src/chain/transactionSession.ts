@@ -12,6 +12,9 @@ export type TransactionSession<T> = {
 export function validTransactionHash(value: unknown): value is Hex {
   return typeof value === 'string' && /^0x[0-9a-f]{64}$/i.test(value) && BigInt(value) !== 0n
 }
+export function transactionHash(value: unknown): Hex | undefined {
+  return validTransactionHash(value) ? (value.toLowerCase() as Hex) : undefined
+}
 const maxSize = 150000
 
 // Only public confirmation metadata is written. A stored record never provides
@@ -55,7 +58,7 @@ export function transactionStore<T>(
     return {
       id: value.id,
       phase: value.phase,
-      hash: value.hash,
+      hash: transactionHash(value.hash),
       payload: decode(value.payload),
       updatedAt: value.updatedAt,
     }
@@ -106,7 +109,14 @@ export function transactionStore<T>(
       : start()
   }
   function update(session: TransactionSession<T>, phase: TransactionPhase, hash?: Hex) {
-    const next: TransactionSession<T> = { ...session, phase, hash, updatedAt: Date.now() }
+    const normalized = transactionHash(hash)
+    if (!normalized && (phase !== 'awaiting' || hash !== undefined)) throw Error('交易哈希无效。')
+    const next: TransactionSession<T> = {
+      ...session,
+      phase,
+      hash: normalized,
+      updatedAt: Date.now(),
+    }
     const existing = read()
     if (existing?.id !== session.id) throw Error('本地交易进度已变化，请核对钱包。')
     write(next)

@@ -1,3 +1,4 @@
+import { addressCoins, commonSelectors } from './records'
 import { test, expect } from 'vitest'
 import { padHex, zeroAddress } from 'viem'
 import { decodePlan, encodePlan } from './session'
@@ -22,6 +23,7 @@ const plan: ReceiptPlan = {
   nextResolver: resolver,
   action: 'prepare',
   records,
+  coins: addressCoins(commonSelectors()),
   primary: false,
   tx: prepareResolver(name, owner, records).tx,
 }

@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import { contracts } from './contracts'
 import { padHex } from 'viem'
 import { newHistoryCache, preferredLogs } from './indexed'
 import type { Snapshot } from './node'
@@ -33,7 +34,11 @@ function fixture(walletFails = false) {
         queries.push(query)
         queueMicrotask(() =>
           this.onmessage?.({
-            data: { result: ['recent' in query ? event('0x45') : event('0x44')] },
+            data: {
+              result: [
+                { ...event('recent' in query ? '0x45' : '0x44'), address: query.filter.address },
+              ],
+            },
           }),
         )
       }
@@ -134,4 +139,24 @@ test('完整历史缓存由区块哈希锁定，签名前只补查新增区块',
     ['eth_getBlockByNumber', ['0x64', false]],
     ['eth_getLogs', [{ ...filter, fromBlock: '0x65', toBlock: '0x65' }], 10000],
   ])
+})
+
+test('V2 授权日志空响应需第二来源确认，冲突时禁止缓存', async () => {
+  const { s, rpc } = fixture()
+  const cache = newHistoryCache()
+  rpc.mockResolvedValueOnce([])
+  const query = preferredLogs(s, cache)
+  const f = { ...filter, address: contracts.v2, fromBlock: '0x45' as const }
+  await expect(query(f)).rejects.toThrow(/来源不一致/)
+  expect(cache.prefixes.size).toBe(0)
+  rpc.mockResolvedValueOnce([])
+  vi.stubGlobal(
+    'Worker',
+    class {
+      constructor() {
+        throw Error()
+      }
+    },
+  )
+  await expect(query(f)).rejects.toThrow(/两个来源/)
 })

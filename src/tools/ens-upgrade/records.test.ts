@@ -19,7 +19,14 @@ import {
   abi,
   type RecordEntry,
 } from './contracts'
-import { discoverSelectors, readEntry, ethDestination, defaultCoin } from './records'
+import {
+  discoverSelectors,
+  readEntry,
+  ethDestination,
+  defaultCoin,
+  effectiveAddress,
+  verifyRecords,
+} from './records'
 import type { Snapshot } from './node'
 
 const name = identity('example.eth'),
@@ -116,4 +123,34 @@ test('从旧、新 TextChanged 发现键并处理 VersionChanged 清空', async 
     selectors: [{ kind: 'text', key: 'arbitrary' }],
     unsupported: [],
   })
+})
+
+test('拒绝 EIP-55 拼写错误、跨字段的孤立代理字符及链上非法 UTF-8', async () => {
+  expect(() =>
+    canonicalRecords([
+      { kind: 'address', coin: 60n, value: '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d358' },
+    ]),
+  ).toThrow(/大小写/)
+  expect(() => canonicalRecords([{ kind: 'text', key: 'name\ud83d', value: '\ude00abc' }])).toThrow(
+    /文本/,
+  )
+  const s = {
+    rpc: async () => encodeAbiParameters([{ type: 'bytes' }], ['0xff']),
+  } as unknown as Snapshot
+  await expect(
+    readEntry(s, name, c.public2, { kind: 'text', key: 'description' }),
+  ).rejects.toThrow()
+})
+test('默认 EVM 回退需验证真实地址和显式存储状态', async () => {
+  const fallback: RecordEntry[] = [{ kind: 'address', coin: defaultCoin, value: owner }]
+  expect(effectiveAddress(fallback, 60n)).toEqual({ value: owner, inherited: true })
+  expect(effectiveAddress(fallback, 60n, false).value).toBeUndefined()
+  const rpc = vi
+    .fn()
+    .mockResolvedValueOnce(encodeAbiParameters([{ type: 'bytes' }], [owner]))
+    .mockResolvedValueOnce(padHex('0x01'))
+  const s = { client: { readContract: rpc }, call: () => ({}) } as unknown as Snapshot
+  await expect(verifyRecords(s, name, owner, fallback, [60n])).rejects.toThrow(/回退/)
+  rpc.mockResolvedValueOnce([encodeAbiParameters([{ type: 'bytes' }], [zeroAddress]), owner])
+  await expect(verifyRecords(s, name, owner, fallback, [60n], true)).rejects.toThrow(/实际地址/)
 })

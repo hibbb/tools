@@ -2,6 +2,7 @@ import {
   encodeAbiParameters,
   encodeFunctionData,
   getAddress,
+  isAddress,
   keccak256,
   labelhash,
   namehash,
@@ -37,6 +38,8 @@ export const contracts = {
   factory: '0x77510ba162dfea3d8989e3f0928a691b345730d2',
   implementation: '0x565b0f456a04ac9b48758190e90030623cff57c5',
   universal: universalResolverAddress,
+  universalProxy: '0xcffd2ae680cd110d28739a70922636b5937b022b',
+  universalV2: '0x06fdd07f007adac667177b46ab2eb9a75132cfd5',
   public1: '0x4976fb03c32e5b8cfe2b6ccb31c09ba78ebaba41',
   public2: '0x231b0ee14048e9dccd1d247744d114a4eb5e8e63',
   public3: '0xf29100983e058b709f3d539b0c765937b804ac15',
@@ -55,6 +58,8 @@ export const runtimes: Record<Key, Hex> = {
   factory: '0xc251b434fe75ce3ca024e85883aafd7c1d0b8e382d747b537c5930018b144a91',
   implementation: '0x25df12e14187ae568dca1861b918e01b6e24a671dea6089a6dbbe60c5d3ef640',
   universal: '0xf7ead24f8e5e731683ed38f7cd5052db9e3e8150fb2b5bc76c1a1bb450af74c5',
+  universalProxy: '0x9e9a5896c68cb6803d2833a9d0805e6c212227ac5f9aeab6aab738a967ef121c',
+  universalV2: '0x8670a22db547198d3c37dd7def401d10c3b765b28d3a7be6a4f5dfee86900b26',
   public1: '0x0370d116c18db61a2f90643faa12e3ae22a0b7d518ce868fe3f85e2f0d299fe5',
   public2: '0x19257636fde18e27704b400659de2cbaab55488586c18cd5b6d67f6417c8c19a',
   public3: '0x186d03e26f6e0224269c8f7f13a6334d625f1b83812db2045ac7de4f292e9336',
@@ -86,6 +91,7 @@ export const abi = parseAbi([
   'function getRecordId(bytes32) view returns (uint256)',
   'function ROOT_RESOURCE() view returns (uint256)',
   'function roles(uint256,address) view returns (uint256)',
+  'function implementation() view returns (address)',
   'function verifyContract(address) view returns (address)',
   'function predictProxyAddress(address,uint256) view returns (address)',
   'function initialize((address account,uint256 roleBitmap)[],bytes[])',
@@ -159,6 +165,9 @@ export function recordKey(record: RecordSelector) {
       ? 'text:' + record.key
       : 'contenthash'
 }
+export function evmCoin(coin: bigint) {
+  return coin === 60n || (coin >= 0x80000000n && coin <= 0xffffffffn)
+}
 export function canonicalRecords(records: RecordEntry[]): RecordEntry[] {
   const seen = new Set<string>()
   let bytes = 0
@@ -173,15 +182,20 @@ export function canonicalRecords(records: RecordEntry[]): RecordEntry[] {
           r.key.length <= 256 &&
           r.value.length > 0 &&
           r.value.length <= 8192 &&
-          !/[\ud800-\udfff]/u.test(r.key + r.value),
+          ![r.key, r.value].some((value) => /[\ud800-\udfff]/u.test(value)),
         '文本键或值无效。',
       )
     } else {
       check(/^0x(?:[0-9a-f]{2}){1,4096}$/i.test(r.value), '解析记录的原始字节无效。')
       if (r.kind === 'address') {
         check(r.coin >= 0n && r.coin < 2n ** 256n, 'coin type 无效。')
-        if (r.coin === 60n || (r.coin >= 0x80000000n && r.coin <= 0xffffffffn))
+        if (evmCoin(r.coin)) {
           check(r.value.length === 42, 'EVM 地址必须为 20 字节。')
+          check(
+            isAddress(r.value) || /^0x[A-F0-9]{40}$/.test(r.value),
+            'EVM 地址大小写校验失败，请核对原地址。',
+          )
+        }
         if (r.coin === 501n) check(r.value.length === 66, 'Solana 地址必须为 32 字节。')
         if (r.coin === 0n) {
           const script = r.value.toLowerCase()

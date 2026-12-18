@@ -22,7 +22,8 @@ import {
   contracts as c,
 } from './contracts'
 import { tokenOperators, childNodes } from './history'
-import { separateManager } from './inspect'
+import { snapshot } from './node'
+import { separateManager, verifyV2Operators } from './inspect'
 import { confirm, preview, request } from './transaction'
 import { inspectName } from './nameInfo'
 import type { RecordEntry } from './contracts'
@@ -126,19 +127,27 @@ test('按合约分别读取授权，撤销后清单为空', async () => {
     topics: [toEventSelector('ApprovalForAll(address,address,bool)'), padHex(owner), padHex(other)],
     data: padHex('0x01'),
   }
-  expect(await tokenOperators(async () => [grant], owner, 26653807n)).toEqual([other])
-  expect(
-    await tokenOperators(
-      async () => [grant, { ...grant, logIndex: '0x1', data: padHex('0x00') }],
-      owner,
-      26653807n,
-    ),
-  ).toEqual([])
+  const { w, mode } = fixture()
+  const s = await snapshot(w.provider)
+  mode.operator = true
+  await expect(verifyV2Operators(s, owner, async () => [grant])).rejects.toThrow(
+    /检测到 V2 全局授权/,
+  )
+  const revoked = async () => [grant, { ...grant, logIndex: '0x1', data: padHex('0x00') }]
+  await expect(verifyV2Operators(s, owner, revoked)).rejects.toThrow(/与历史不一致/)
+  mode.operator = false
+  await verifyV2Operators(s, owner, revoked)
   await expect(
     tokenOperators(async () => [{ ...grant, address: c.registrar }], owner, 26653807n),
   ).rejects.toThrow(/历史事件/)
 })
 
+// Independent approval witness in the simulated chain.
+vi.mock('./publicProvider', () => ({
+  queryWorker: async () => [],
+  alchemyEnabled: false,
+  alchemyHistory: false,
+}))
 // Synthetic contract runtimes are confined to this test module.
 vi.mock('./contracts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./contracts')>()
@@ -174,6 +183,13 @@ function fixture() {
     legacyGrant: false,
     retainedRoles: 0n,
     changeDuringEstimate: false,
+    approveDuringEstimate: false,
+    approved: false,
+    changedProxy: false,
+    childResolver: false,
+    finalized: true,
+    failBase: false,
+    baseValue: '0x' as Hex,
   }
   const tx = migration(name, owner, false, zeroAddress)
   const block = {
@@ -197,13 +213,21 @@ function fixture() {
           case 'eth_chainId':
             return mode.chain
           case 'eth_getBlockByNumber':
-            return { ...block, hash: mode.reorg && params[0] !== 'latest' ? hash : blockHash }
+            if (params[0] === 'finalized' && !mode.finalized) return { ...block, number: '0x1' }
+            return {
+              ...block,
+              number: ['latest', 'finalized'].includes(String(params[0]))
+                ? block.number
+                : params[0],
+              hash: mode.reorg && params[0] !== 'latest' ? hash : blockHash,
+            }
           case 'eth_getCode':
             if (params[0] === owner) return mode.accountCode
             if (params[0] === c.metamask) return mode.implementationCode
             return params[0] === predicted ? '0x' : mode.code
           case 'eth_getLogs': {
             const filter = params[0] as { address: string; topics: (string | null)[] }
+            if ((filter as { toBlock?: string }).toBlock !== block.number) return []
             const topic = filter.topics[0]
             if (topic === toEventSelector('ApprovalForAll(address,address,bool)')) {
               if (
@@ -221,7 +245,16 @@ function fixture() {
                 ]
               return []
             }
-            if (topic === parent.topics[0]) return []
+            if (topic === parent.topics[0])
+              return mode.childResolver && filter.address === c.registry
+                ? [
+                    {
+                      ...log,
+                      blockNumber: block.number,
+                      topics: [topic, name.node, parent.topics[2]],
+                    },
+                  ]
+                : []
             if (topic !== null || mode.destination === zeroAddress) return []
             return [
               {
@@ -236,6 +269,7 @@ function fixture() {
           case 'eth_estimateGas':
             if (mode.changeDelegation) mode.accountCode = '0x'
             if (mode.changeDuringEstimate) mode.manager = owner
+            if (mode.approveDuringEstimate) mode.approved = true
             if (mode.changeAddress) mode.destination = owner
             return '0x32000'
           case 'eth_getBalance':
@@ -276,6 +310,10 @@ function fixture() {
             const { functionName: f, args } = decodeFunctionData({ abi, data })
             switch (f) {
               case 'addr':
+                if (args[1] === 2147492101n) {
+                  if (mode.failBase) throw Error('unavailable')
+                  return encodeAbiParameters([{ type: 'bytes' }], [mode.baseValue])
+                }
                 return args.length === 1
                   ? padHex(mode.destination)
                   : encodeAbiParameters(
@@ -303,6 +341,13 @@ function fixture() {
                     : encodeAbiParameters(parseAbiParameters('string'), [mode.reverse])
                 return encodeAbiParameters(parseAbiParameters('bytes,address'), [result, c.public2])
               }
+              case 'implementation':
+                if (mode.changedProxy) return padHex(other)
+                return padHex(
+                  (params[0] as { to: string }).to.toLowerCase() === c.universal.toLowerCase()
+                    ? c.universalProxy
+                    : c.universalV2,
+                )
               case 'deployProxy':
               case 'predictProxyAddress':
                 return padHex(predicted)
@@ -314,13 +359,16 @@ function fixture() {
               case 'getResolver':
                 return padHex(mode.status === 2 ? zeroAddress : c.fallback)
               case 'resolver':
+                if (mode.childResolver && args[0] !== name.node) return padHex(c.public2)
                 return padHex(mode.destination === zeroAddress ? zeroAddress : c.public2)
-              case 'getSubregistry':
               case 'getApproved':
+                return padHex(mode.approved ? other : zeroAddress)
+              case 'getSubregistry':
                 return padHex(zeroAddress)
               case 'nameExpires':
                 return toHex(expiry, { size: 32 })
               case 'owner':
+                if (mode.childResolver && args[0] !== name.node) return padHex(zeroAddress)
                 return padHex(
                   mode.status === 2 ? c.grave : mode.locked ? c.wrapper : (mode.manager as Hex),
                 )
@@ -381,6 +429,11 @@ test('模拟、签名前复查、交易输入以及铸造事件均需匹配', as
   mode.status = 2
   await expect(preview(w, name.name, '', review)).rejects.toThrow(/无需重复/)
   await expect(confirm(w.provider, hash, review.plan)).resolves.toBe('success')
+  mode.finalized = false
+  await expect(confirm(w.provider, hash.replace('ab', 'AB') as Hex, review.plan)).resolves.toBe(
+    'included',
+  )
+  mode.finalized = true
   mode.missingEvent = true
   await expect(confirm(w.provider, hash, review.plan)).rejects.toThrow(/归属/)
   mode.wrongInput = true
@@ -480,6 +533,7 @@ test('错误链、代码变更、非持有人、包装关系异常、锁定、�
     [{ holder: c.wrapper, manager: other }, /NameWrapper/],
     [{ locked: true }, /已锁定/],
     [{ reorg: true }, /区块/],
+    [{ childResolver: true }, /子名称/],
     [{ base: 10n ** 15n }, /最高网络费/],
   ] as const) {
     const { w, mode } = fixture()
@@ -555,4 +609,32 @@ test('只读检查与迁移策略分离，保留多记录时按确认清单编�
   })
   expect(discard.plan.records).toEqual([])
   expect(discard.plan.tx).toEqual(migration(name, owner, false, zeroAddress))
+})
+
+test('阻止模拟时新增的单名称授权', async () => {
+  const { w, mode } = fixture()
+  const a = await preview(w, name.name, '')
+  mode.approveDuringEstimate = true
+  await expect(preview(w, name.name, '', a)).rejects.toThrow(/单独授权/)
+})
+test('部分保留也重新检查失败及原先为空的链，拒绝空清单、新增零地址和未知代理', async () => {
+  const { w, mode } = fixture()
+  mode.destination = owner
+  mode.failBase = true
+  const info = await inspectName(w.provider, name.name)
+  expect(info.failed).toContain('address:2147492101')
+  const run = (records: RecordEntry[] = info.records) =>
+    preview(w, name.name, '', undefined, { mode: 'preserve', info, records, allowPartial: true })
+  await expect(run()).rejects.toThrow(/读取失败/)
+  mode.failBase = false
+  Object.assign(info, await inspectName(w.provider, name.name))
+  mode.baseValue = other
+  await expect(run()).rejects.toThrow(/解析记录已变化/)
+  await expect(run([])).rejects.toThrow(/不能为空/)
+  await expect(run([{ kind: 'address', coin: 60n, value: zeroAddress }])).rejects.toThrow(
+    /新增零地址/,
+  )
+  mode.baseValue = '0x'
+  mode.changedProxy = true
+  await expect(run()).rejects.toThrow(/通用解析器实现/)
 })

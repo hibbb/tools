@@ -1,37 +1,74 @@
+import type { Plan } from './inspect'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { getAddress, type Hex } from 'viem'
-import { CopyButton } from '../../ui/Controls'
-import { Notice, Result } from '../../ui/Workbench'
+import { getAddress, zeroAddress, type Hex } from 'viem'
+import { CopyButton, Select } from '../../ui/Controls'
+import { css, Notice, Result } from '../../ui/Workbench'
 import { chains } from '../ens/records'
 import {
   canonicalRecords,
   exportRecords,
+  evmCoin,
   importRecords,
   recordKey,
   type RecordEntry,
   type RecordSelector,
 } from './contracts'
-import { defaultCoin } from './records'
+import { defaultCoin, effectiveAddress, supportedResolver } from './records'
 import styles from './Upgrade.module.css'
 
-export function recordLabel(r: RecordEntry) {
-  if (r.kind === 'text') return r.key
+export function recordLabel(r: RecordSelector) {
+  if (r.kind === 'text')
+    return (
+      '文本 · ' +
+      JSON.stringify(r.key).replace(
+        /[\u202a-\u202e\u2066-\u2069]/g,
+        (c) => '\\u' + c.charCodeAt(0).toString(16),
+      )
+    )
   if (r.kind === 'contenthash') return 'Contenthash'
   if (r.coin === defaultCoin) return '默认 EVM 地址'
   return (chains.get(Number(r.coin))?.label ?? 'Coin type') + ' · ' + r.coin
 }
 function display(r: RecordEntry) {
-  if (
-    r.kind === 'address' &&
-    (r.coin === 60n || (r.coin >= 0x80000000n && r.coin <= 0xffffffffn)) &&
-    r.value.length === 42
-  )
+  if (r.kind === 'address' && evmCoin(r.coin) && r.value.length === 42)
     try {
       return getAddress(r.value)
     } catch {
       /* raw value */
     }
   return r.value
+}
+export function addressSummary(records: RecordEntry[], coin: bigint, fallback = true) {
+  const { value, inherited } = effectiveAddress(records, coin, fallback)
+  if (!value) return '未设置'
+  const address = value === zeroAddress ? '零地址（不可收款）' : getAddress(value)
+  return inherited ? '默认回退 · ' + address : address
+}
+export function AddressChanges({ plan }: { plan: Plan }) {
+  const changes = plan.coins
+    .filter((coin) => evmCoin(coin) && coin !== 60n)
+    .map((coin) => {
+      const before = addressSummary(
+        plan.sourceRecords,
+        coin,
+        supportedResolver(plan.resolver) === 'public3',
+      )
+      const after = addressSummary(plan.records, coin)
+      if (before === after) return null
+      return (
+        <Result
+          key={String(coin)}
+          label={recordLabel({ kind: 'address', coin })}
+          display={
+            <>
+              {before}
+              <br />→ {after}
+            </>
+          }
+        />
+      )
+    })
+  return <>{changes}</>
 }
 export function RecordList({ records }: { records: RecordEntry[] }) {
   return (
@@ -156,27 +193,32 @@ export function RecordEditor({
           )
         })}
       </div>
-      {original.some((r) => !records.some((row) => recordKey(row) === recordKey(r))) && (
-        <p>已移除的原记录会在迁移后丢失。</p>
-      )}
+      {original
+        .filter((r) => !records.some((row) => recordKey(row) === recordKey(r)))
+        .map((r) => (
+          <Result key={recordKey(r)} label={'将移除 · ' + recordLabel(r)} value={display(r)} />
+        ))}
       {!disabled && (
         <>
           <div className={styles.recordActions}>
             <label>
               记录类型
-              <select
+              <Select
+                className={css.fieldSelect}
+                name="记录类型"
                 value={kind}
-                onChange={(e) => {
-                  setKind(e.target.value as RecordEntry['kind'])
-                  setKey(e.target.value === 'address' ? '60' : '')
+                options={[
+                  ['address', '地址（Hex）'],
+                  ['text', '文本'],
+                  ['contenthash', '内容哈希（Hex）'],
+                ]}
+                onChange={(value) => {
+                  setKind(value as RecordEntry['kind'])
+                  setKey(value === 'address' ? '60' : '')
                   setValue('')
                   setError('')
                 }}
-              >
-                <option value="address">地址（Hex）</option>
-                <option value="text">文本</option>
-                <option value="contenthash">内容哈希（Hex）</option>
-              </select>
+              />
             </label>
             {kind !== 'contenthash' && (
               <label>

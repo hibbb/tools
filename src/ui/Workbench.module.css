@@ -23,6 +23,7 @@
   font-weight: 500;
 }
 .work input:not([type='checkbox']),
+.work select.fieldSelect,
 .work textarea {
   width: 100%;
   border-radius: 8px;
@@ -31,6 +32,10 @@
   color: #141414;
   padding: 9px 12px;
   min-height: 40px;
+}
+.work select.fieldSelect {
+  height: calc(1.6em + 20px);
+  padding-right: 35px;
 }
 .work textarea {
   resize: vertical;

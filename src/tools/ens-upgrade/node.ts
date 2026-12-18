@@ -1,7 +1,7 @@
 import { createPublicClient, custom, getAddress, keccak256, type Address, type Hex } from 'viem'
 import { accountOf, type Wallet, type Provider } from '../../wallet'
 import { blockOf, quantity, requestRead } from '../../chain/read'
-import { validTransactionHash } from '../../chain/transactionSession'
+import { validTransactionHash, transactionHash } from '../../chain/transactionSession'
 import { abi, check, contracts, runtimes, UpgradeError, type Key } from './contracts'
 
 type Method =
@@ -86,6 +86,19 @@ export async function snapshot(p: Provider, signal?: AbortSignal) {
   }
   const verified = new Set<Key>()
   async function verify(...keys: Key[]) {
+    if (keys.includes('universal')) {
+      for (const [proxy, target] of [
+        [contracts.universal, contracts.universalProxy],
+        [contracts.universalProxy, contracts.universalV2],
+      ] as const) {
+        const address = await client.readContract({
+          ...call(proxy),
+          functionName: 'implementation',
+        })
+        check(same(address, target), '通用解析器实现已变化，请暂停升级。')
+      }
+      keys.push('universalProxy', 'universalV2')
+    }
     keys = keys.filter((key) => !verified.has(key))
     for (let i = 0; i < keys.length; i += 4)
       await Promise.all(
@@ -119,6 +132,8 @@ export function same(a: unknown, b: Address) {
 export type Tx = { from: Address; to: Address; data: Hex; value: '0x0' }
 export async function inclusion(p: Provider, hash: Hex, tx: Tx, signal?: AbortSignal) {
   await mainnet(p, signal)
+  check(validTransactionHash(hash), '交易哈希无效。')
+  hash = hash.toLowerCase() as Hex
   const raw = await read(p, 'eth_getTransactionReceipt', [hash], undefined, signal)
   if (raw === null) return
   const receipt = raw as Record<string, unknown>
@@ -129,10 +144,10 @@ export async function inclusion(p: Provider, hash: Hex, tx: Tx, signal?: AbortSi
   check(
     receipt &&
       actual &&
-      receipt.transactionHash === hash &&
-      actual.hash === hash &&
+      transactionHash(receipt.transactionHash) === hash &&
+      transactionHash(actual.hash) === hash &&
       validTransactionHash(receipt.blockHash) &&
-      actual.blockHash === receipt.blockHash &&
+      transactionHash(actual.blockHash) === transactionHash(receipt.blockHash) &&
       actual.blockNumber === receipt.blockNumber &&
       same(receipt.to, tx.to) &&
       same(receipt.from, tx.from) &&
@@ -150,7 +165,8 @@ export async function inclusion(p: Provider, hash: Hex, tx: Tx, signal?: AbortSi
     await read(p, 'eth_getBlockByNumber', [receipt.blockNumber, false], undefined, signal),
   )
   check(
-    block.hash === receipt.blockHash && block.number === quantity(receipt.blockNumber),
+    transactionHash(block.hash) === transactionHash(receipt.blockHash) &&
+      block.number === quantity(receipt.blockNumber),
     '回执区块尚未确认。',
   )
   return { block, logs: receipt.logs, success: receipt.status === '0x1' }

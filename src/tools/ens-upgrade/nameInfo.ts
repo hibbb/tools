@@ -41,6 +41,8 @@ export type NameInfo = {
   reservedExpiry: bigint
   block: bigint
   records: RecordEntry[]
+  selectors: RecordSelector[]
+  addressFailure: boolean
   failed: string[]
   unsupported: string[]
   complete: boolean
@@ -55,6 +57,8 @@ export async function readName(s: Snapshot, name: Name) {
     slot,
     block: s.block.number,
     records: [] as RecordEntry[],
+    selectors: [] as RecordSelector[],
+    addressFailure: false,
     failed: [] as string[],
     unsupported: [] as string[],
     complete: false,
@@ -137,6 +141,7 @@ export async function inspectName(
           }
         }
         try {
+          info.selectors = selectors
           const result = await readEntries(s, info.name, info.resolver, selectors)
           info.records = result.records
           if (
@@ -148,12 +153,14 @@ export async function inspectName(
             )
             info.complete = false
           }
+          info.addressFailure = result.failed.some((key) => key.startsWith('address:'))
           info.failed.push(...result.failed)
           info.complete = info.complete && !info.failed.length
         } catch (e) {
           signal?.throwIfAborted()
           info.complete = false
-          info.failed.push(e instanceof Error ? e.message : '记录读取失败。')
+          info.addressFailure = true
+          info.failed.push('清单读取失败：' + (e instanceof Error ? e.message : '记录读取失败。'))
         }
       }
     }

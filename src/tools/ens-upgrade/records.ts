@@ -1,6 +1,7 @@
 import {
   decodeAbiParameters,
   decodeFunctionResult,
+  hexToBytes,
   encodeFunctionData,
   getAddress,
   keccak256,
@@ -16,6 +17,7 @@ import { chains, textKeys } from '../ens/records'
 import {
   abi,
   canonicalRecords,
+  evmCoin,
   check,
   contracts as c,
   recordKey,
@@ -52,7 +54,10 @@ function decode(r: RecordSelector, data: Hex): string {
     // Decode the bytes return of the multicoin overload.
     return decodeAbiParameters([{ type: 'bytes' }], data)[0]
   }
-  if (r.kind === 'text') return decodeFunctionResult({ abi, functionName: 'text', data })
+  if (r.kind === 'text') {
+    const [bytes] = decodeAbiParameters([{ type: 'bytes' }], data)
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(hexToBytes(bytes))
+  }
   return decodeFunctionResult({ abi, functionName: 'contenthash', data })
 }
 async function rawCall(s: Snapshot, to: Address, data: Hex): Promise<Hex> {
@@ -185,11 +190,19 @@ export async function discoverSelectors(
   }
   return { selectors, unsupported: [...unsupported] }
 }
+export function addressCoins(rows: RecordSelector[]) {
+  return [...new Set(rows.flatMap((r) => (r.kind === 'address' ? [r.coin] : [])))]
+}
+export function effectiveAddress(records: RecordEntry[], coin: bigint, fallback = true) {
+  const find = (key: bigint) =>
+    records.find((r) => r.kind === 'address' && r.coin === key)?.value as Hex | undefined
+  const direct = find(coin)
+  const inherited =
+    !direct && fallback && coin !== defaultCoin && evmCoin(coin) ? find(defaultCoin) : undefined
+  return { value: direct ?? inherited, inherited: !!inherited }
+}
 export function ethDestination(records: RecordEntry[]): Address {
-  const value =
-    records.find((r) => r.kind === 'address' && r.coin === 60n)?.value ??
-    records.find((r) => r.kind === 'address' && r.coin === defaultCoin)?.value
-  return value ? getAddress(value) : zeroAddress
+  return getAddress(effectiveAddress(records, 60n).value ?? zeroAddress)
 }
 export function sameRecords(a: RecordEntry[], b: RecordEntry[]) {
   const aa = canonicalRecords(a),
@@ -204,10 +217,10 @@ export async function verifyRecords(
   name: Name,
   resolver: Address,
   records: RecordEntry[],
+  coins: bigint[],
   global = false,
 ) {
-  const rows = await batch(records, async (r) => {
-    const data = query(name, r)
+  async function resolve(data: Hex) {
     const answer = global
       ? await s.client.readContract({
           ...s.call(c.universal),
@@ -223,8 +236,35 @@ export async function verifyRecords(
           resolver,
         ] as const)
     check(getAddress(answer[1]) === getAddress(resolver), '实际解析器地址不一致。')
-    const value = decode(r, answer[0])
-    check(value === r.value, '新解析器记录与确认清单不一致。' + recordKey(r))
+    return answer[0]
+  }
+  const selectors: RecordSelector[] = [
+    ...records.filter((r) => r.kind !== 'address'),
+    ...coins.map((coin) => ({ kind: 'address' as const, coin })),
+  ]
+  const rows = await batch(selectors, async (r) => {
+    const value = decode(r, await resolve(query(name, r)))
+    if (r.kind === 'address') {
+      const expected = effectiveAddress(records, r.coin)
+      check(value === (expected.value ?? '0x'), '实际地址与清单不一致。' + recordKey(r))
+      if (!global) {
+        const data = encodeFunctionData({ abi, functionName: 'hasAddr', args: [name.node, r.coin] })
+        const present = decodeFunctionResult({
+          abi,
+          functionName: 'hasAddr',
+          data: await resolve(data),
+        })
+        check(
+          present === (!!expected.value && !expected.inherited),
+          '显式地址与回退状态不一致。' + recordKey(r),
+        )
+      }
+    } else {
+      check(
+        value === records.find((row) => recordKey(row) === recordKey(r))?.value,
+        '新解析器记录与确认清单不一致。' + recordKey(r),
+      )
+    }
   })
   const failed = rows.find((r) => r.status === 'rejected')
   if (failed?.status === 'rejected') throw failed.reason
