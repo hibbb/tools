@@ -201,8 +201,7 @@ test('ENS 正向和反向一致性检查', async ({ page }) => {
 test('桌面导航在常见笔记本高度可见全部工具', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 })
   await page.goto('/#/gas')
-  await expect(page.getByRole('navigation').getByRole('link')).toHaveCount(13)
-  await expect(page.getByRole('link', { name: 'ETH 包装与解包' })).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('navigation').getByRole('link').last()).toBeInViewport({ ratio: 1 })
 })
 test('Gas 自动刷新仅在启用后运行，离开页面即停止', async ({ page }) => {
   await page.clock.install()

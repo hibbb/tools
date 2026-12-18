@@ -9,7 +9,8 @@ import {
   WETH,
   type Direction,
 } from './contract'
-import { blockOf, type Block } from '../../chain/read'
+import { blockOf, requestRead, RpcTimeout, type Block } from '../../chain/read'
+import { transactionPreviewLifetime } from '../../chain/transactionTiming'
 import { accountOf, type Wallet, type Provider } from '../../wallet'
 
 export type Intent = { account: Address; direction: Direction; amount: bigint }
@@ -71,22 +72,13 @@ async function read(
   params: unknown[] = [],
   operation = operations[method],
 ) {
-  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    return await Promise.race([
-      p.request({ method, params }),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new CheckError(`${operation}超时（${method}），请检查钱包节点。`)),
-          15000,
-        )
-      }),
-    ])
+    return await requestRead(p, method, params)
   } catch (error) {
+    if (error instanceof RpcTimeout)
+      throw new CheckError(`${operation}超时（${method}），请检查钱包节点。`)
     if (error instanceof CheckError) throw error
     throw readError(error, method, operation)
-  } finally {
-    clearTimeout(timer)
   }
 }
 function quantity(input: unknown) {
@@ -201,7 +193,7 @@ export async function preview(wallet: Wallet, intent: Intent) {
     gas: (gas * 12n) / 10n,
     fee: base * 2n + tip,
     tip,
-    expires: Date.now() + 60000,
+    expires: Date.now() + transactionPreviewLifetime,
   }
   // Reject anomalous fee quotes rather than passing them through to the wallet.
   if (review.gas * review.fee > parseEther('0.01'))
@@ -213,6 +205,7 @@ export async function preview(wallet: Wallet, intent: Intent) {
 }
 
 export async function preflight(wallet: Wallet, review: Review) {
+  if (Date.now() >= review.expires) throw new CheckError('预览已过期，请重新预览。')
   const { tx, block, gas, base, available } = await simulate(wallet, review)
   if (gas > review.gas || base + review.tip > review.fee || available < review.gas * review.fee)
     throw new CheckError('余额或网络费已变化，请重新预览。')

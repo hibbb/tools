@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Hex } from 'viem'
+import { validTransactionHash, type TransactionSession } from '../../chain/transactionSession'
+import { wethSessions } from './session'
 import { CheckError, SessionError, type Direction } from './contract'
-import { BalanceError, balances, checkReceipt, preflight, preview, type Review } from './rpc'
+import {
+  BalanceError,
+  balances,
+  checkReceipt,
+  preflight,
+  preview,
+  type Review,
+  type Intent,
+} from './rpc'
 import { useWalletConnection, WalletError, type Provider, type WalletOption } from '../../wallet'
 
 type Tracking = {
-  provider: Provider
-  review: Review
-  hash: Hex
+  provider?: Provider
+  session: TransactionSession<Intent>
   status: 'pending' | 'paused' | 'success' | 'failed' | 'unknown'
 }
 type Activity = '连接中' | '刷新余额中' | '模拟交易中' | '重新核验中' | '等待钱包确认'
@@ -19,8 +27,11 @@ export function useWeth(onSession: (active: boolean) => void) {
   const [funds, setFunds] = useState<Awaited<ReturnType<typeof balances>>>()
   const [review, setReview] = useState<Review>()
   const [activity, setActivity] = useState<Activity>()
-  const [tracking, setTracking] = useState<Tracking>()
-  const [uncertain, setUncertain] = useState(false)
+  const [tracking, setTracking] = useState<Tracking | undefined>(() => {
+    const saved = wethSessions.read()
+    return saved ? { session: saved, status: 'paused' } : undefined
+  })
+  const uncertain = tracking?.status === 'paused' && !tracking.session.hash
   const [error, setError] = useState('')
   const busy = useRef(false)
   const epoch = useRef(0)
@@ -52,6 +63,20 @@ export function useWeth(onSession: (active: boolean) => void) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [guarded, onSession])
 
+  useEffect(
+    () =>
+      wethSessions.subscribe(() => {
+        const saved = wethSessions.read()
+        if (
+          tracking?.status === 'paused' &&
+          saved?.id === tracking.session.id &&
+          saved.hash &&
+          saved.hash !== tracking.session.hash
+        )
+          setTracking({ ...tracking, session: saved })
+      }),
+    [tracking],
+  )
   // Serialise requests. A wallet event invalidates any reads or simulation in flight.
   async function run(label: Activity, action: (valid: () => boolean) => Promise<void>) {
     if (busy.current || locked) return
@@ -86,7 +111,27 @@ export function useWeth(onSession: (active: boolean) => void) {
       setActivity(undefined)
     }
   }
-  function connect(option: WalletOption) {
+  async function connect(option: WalletOption) {
+    if (tracking && (waiting || tracking.status === 'unknown')) {
+      if (busy.current || activity) return
+      busy.current = true
+      setActivity('连接中')
+      setError('')
+      try {
+        const wallet = await authorize(option)
+        if (wallet.account !== tracking.session.payload.account) {
+          reset('请连接发起原交易的账户。')
+          return
+        }
+        setTracking({ ...tracking, provider: wallet.provider })
+      } catch (e) {
+        reset(e instanceof Error ? e.message : '连接钱包失败。')
+      } finally {
+        busy.current = false
+        setActivity(undefined)
+      }
+      return
+    }
     return run('连接中', async (valid) => {
       const wallet = await authorize(option)
       if (!valid()) return
@@ -118,28 +163,57 @@ export function useWeth(onSession: (active: boolean) => void) {
       if (!valid() || document.hidden || location.hash !== '#/weth')
         throw new CheckError('页面状态已变化，请重新预览。')
       const { provider } = connection
+      let saved: TransactionSession<Intent>
+      try {
+        saved = await wethSessions.begin({
+          account: review.account,
+          direction: review.direction,
+          amount: review.amount,
+        })
+      } catch (e) {
+        throw new CheckError(e instanceof Error ? e.message : '无法保存本地交易进度。')
+      }
+      if (!valid() || document.hidden || location.hash !== '#/weth') {
+        wethSessions.cancel(saved)
+        throw new CheckError('页面状态已变化，请重新预览。')
+      }
+      setTracking({ provider, session: saved, status: 'pending' })
       setActivity('等待钱包确认')
-      // Once sent, retain the hash even when accountsChanged arrives during the wallet prompt.
       try {
         const hash = await provider.request({ method: 'eth_sendTransaction', params: [tx] })
-        if (typeof hash !== 'string' || !/^0x[\da-fA-F]{64}$/.test(hash) || BigInt(hash) === 0n)
-          throw new Error()
-        setTracking({ provider, review, hash: hash as Hex, status: 'pending' })
+        if (!validTransactionHash(hash)) throw Error()
+        try {
+          saved = wethSessions.update(saved, 'pending', hash)
+        } catch {
+          saved = { ...saved, hash, phase: 'pending' }
+          setError('保存交易哈希失败，请复制哈希。')
+        }
+        setTracking({ provider, session: saved, status: 'pending' })
       } catch (err) {
-        if (rejected(err)) setError('已取消交易。')
-        else setUncertain(true)
+        if (rejected(err)) {
+          try {
+            wethSessions.cancel(saved)
+          } catch {
+            /* unavailable storage */
+          }
+          setTracking(undefined)
+          setError('已取消交易。')
+        } else setTracking({ provider, session: saved, status: 'paused' })
       }
     })
   }
 
   useEffect(() => {
-    if (!tracking || tracking.status !== 'pending') return
+    if (!tracking || tracking.status !== 'pending' || !tracking.session.hash || !tracking.provider)
+      return
+    const hash = tracking.session.hash,
+      provider = tracking.provider
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
     let attempts = 0
     const check = async () => {
       try {
-        const status = await checkReceipt(tracking.provider, tracking.hash, tracking.review)
+        const status = await checkReceipt(provider, hash, tracking.session.payload)
         if (stopped) return
         if (status === 'pending' && ++attempts < 24) {
           timer = setTimeout(check, 5000)
@@ -160,7 +234,15 @@ export function useWeth(onSession: (active: boolean) => void) {
             }
           }
         }
-        if (!stopped) setTracking({ ...tracking, status: status === 'pending' ? 'paused' : status })
+        if (!stopped) {
+          if (status === 'success' || status === 'failed')
+            try {
+              wethSessions.remove(tracking.session.id)
+            } catch {
+              /* receipt verified */
+            }
+          setTracking({ ...tracking, status: status === 'pending' ? 'paused' : status })
+        }
       } catch {
         if (!stopped) setTracking({ ...tracking, status: 'paused' })
       }
@@ -177,6 +259,32 @@ export function useWeth(onSession: (active: boolean) => void) {
     setReview(undefined)
     if (!locked) setTracking(undefined)
   }
+  function resume(hashInput = '') {
+    if (!tracking || !connection || connection.account !== tracking.session.payload.account) return
+    const hash = hashInput.trim() || tracking.session.hash
+    if (!validTransactionHash(hash)) return
+    let saved = tracking.session
+    try {
+      saved = wethSessions.update(saved, 'pending', hash)
+    } catch {
+      saved = { ...saved, hash, phase: 'pending' }
+      setError('本地保存失败，请保留交易哈希。')
+    }
+    setTracking({ ...tracking, session: saved, provider: connection.provider, status: 'pending' })
+  }
+  function discardProgress() {
+    if (!tracking || !window.confirm('请先在钱包或区块浏览器核对交易结果。确定清除本地进度吗？'))
+      return
+    try {
+      wethSessions.remove(tracking.session.id)
+    } catch {
+      setError('无法清除本地交易进度。')
+      return
+    }
+    setTracking(undefined)
+    setError('')
+    setReview(undefined)
+  }
   return {
     connection: connection && { ...connection, eth: funds?.eth, weth: funds?.weth },
     review,
@@ -191,9 +299,7 @@ export function useWeth(onSession: (active: boolean) => void) {
     send,
     edit,
     disconnect: () => reset(),
-    resume: () => {
-      if (tracking?.status === 'paused' || tracking?.status === 'unknown')
-        setTracking({ ...tracking, status: 'pending' })
-    },
+    resume,
+    discardProgress,
   }
 }

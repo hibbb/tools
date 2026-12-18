@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  ArrowUpCircle,
   Factory,
   TreePine,
   Fuel,
@@ -123,6 +124,13 @@ const tools = [
     icon: Layers,
     Page: lazy(() => import('../tools/weth/Weth')),
   },
+  {
+    group: '链上交互',
+    id: 'ens-upgrade',
+    title: 'ENS 升级',
+    icon: ArrowUpCircle,
+    Page: lazy(() => import('../tools/ens-upgrade/Upgrade')),
+  },
 ] as const
 
 // Remount this boundary on navigation, even while the next lazy module is loading.
@@ -161,8 +169,8 @@ function App() {
         currentTool() !== tool &&
         guarded &&
         !confirm(
-          tool.id === 'weth'
-            ? '离开会停止跟踪交易，但无法取消钱包请求或链上交易。确定离开吗？'
+          tool.group === '链上交互'
+            ? '离开会暂停交易跟踪。本地保留恢复进度，钱包请求和链上交易仍可能继续。确定离开吗？'
             : '离开会清空当前钱包及密钥，确定继续吗？',
         )
       ) {
@@ -211,14 +219,16 @@ function App() {
           ))}
         </nav>
         <div className="privacy">
-          {tool.id === 'weth' || tool.group === '链上查询' ? (
+          {tool.group === '链上交互' || tool.group === '链上查询' ? (
             <>
               <Network />
               {tool.id === 'ens'
                 ? 'ENS 只读查询'
                 : tool.id === 'gas'
                   ? '主网 Gas 只读查询'
-                  : '通过钱包访问主网'}
+                  : tool.id === 'ens-upgrade'
+                    ? '主网查询与钱包迁移'
+                    : '通过钱包访问主网'}
             </>
           ) : (
             <>

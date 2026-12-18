@@ -3,6 +3,10 @@ import { ArrowDownUp, Check, ExternalLink, LoaderCircle, RefreshCw, Unplug } fro
 import { formatEther } from 'viem'
 import { WalletPicker } from '../../wallet'
 import { Header, CopyButton } from '../../ui/Controls'
+import { TransactionHash } from '../../ui/TransactionHash'
+import { transactionPreviewMinutes } from '../../chain/transactionTiming'
+import { wethSessions } from './session'
+import { validTransactionHash } from '../../chain/transactionSession'
 import { WETH, amountOf, type Direction } from './contract'
 import { useWeth } from './useWeth'
 import css from './Weth.module.css'
@@ -48,8 +52,11 @@ const statusText = {
   unknown: '交易回执与预期不符。请先在区块浏览器核实，切勿重复提交。',
 }
 export default function Weth({ onSession }: { onSession: (active: boolean) => void }) {
-  const [direction, setDirection] = useState<Direction>('wrap')
-  const [input, setInput] = useState('')
+  const [initial] = useState(() => wethSessions.read())
+  const [direction, setDirection] = useState<Direction>(initial?.payload.direction ?? 'wrap')
+  const [input, setInput] = useState(initial ? formatEther(initial.payload.amount) : '')
+  const [manualHash, setManualHash] = useState('')
+
   const {
     connection,
     review,
@@ -65,6 +72,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
     edit,
     disconnect,
     resume,
+    discardProgress,
   } = useWeth(onSession)
   const wrap = direction === 'wrap'
   const [from, to] = wrap ? ['ETH', 'WETH'] : ['WETH', 'ETH']
@@ -79,6 +87,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
   useEffect(() => {
     if (tracking?.status === 'success') setInput('')
   }, [tracking?.status])
+  useEffect(() => setManualHash(''), [tracking?.session.id])
   function submit() {
     if (locked) return
     if (!connection) return
@@ -111,10 +120,13 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
           ETH。两种操作都由当前账户接收，无需代币授权。
         </p>
         <p>
-          预览有效期 60 秒。预估最高网络费超过 0.01 ETH 时，本工具会停止提交。两种操作都需要 ETH
+          预览有效期 {transactionPreviewMinutes} 分钟。预估最高网络费超过 0.01 ETH
+          时，本工具会停止提交。两种操作都需要 ETH
           支付网络费。核对钱包中的网络、账户、合约、金额及费用，若出现授权、其他地址或不符的请求，请拒绝。
         </p>
-        <p>请勿使用测试钱包或输入助记词、私钥。已发出的交易不会因关闭页面而取消。</p>
+        <p>
+          请勿使用测试钱包或输入助记词、私钥。已发出的交易不会因关闭页面而取消。公开交易进度保存在本机，返回后可以重新核验。
+        </p>
       </Header>
       <div className={css.panel}>
         <div className="row">
@@ -133,7 +145,11 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
               >
                 <RefreshCw />
               </button>
-              <button className="quiet" disabled={locked} onClick={disconnect}>
+              <button
+                className="quiet"
+                disabled={!!activity || tracking?.status === 'pending'}
+                onClick={disconnect}
+              >
                 <Unplug />
                 断开
               </button>
@@ -231,7 +247,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
         </div>
         <p className={css.note}>
           {review
-            ? '请核对钱包中的交易详情与费用。预览有效期 60 秒。'
+            ? `请核对钱包中的交易详情与费用。预览有效期 ${transactionPreviewMinutes} 分钟。`
             : '使用真实主网资产，网络费以 ETH 支付。无需代币授权。'}
         </p>
         {(invalid || error) && <div role="alert">{invalid || error}</div>}
@@ -240,21 +256,59 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
         )}
         {tracking && (
           <div className={css.receipt} role="status">
-            {tracking.status === 'success' && <Check />} {statusText[tracking.status]}
-            <a
-              href={'https://etherscan.io/tx/' + tracking.hash}
-              target="_blank"
-              rel="noreferrer"
-              className={css.link}
-            >
-              <code>{tracking.hash}</code>
-              <ExternalLink />
-            </a>
+            {tracking.status === 'success' && <Check />}{' '}
+            {tracking.status === 'pending' && !tracking.session.hash
+              ? '等待钱包确认。'
+              : statusText[tracking.status]}
+            {tracking.session.hash && <TransactionHash hash={tracking.session.hash} />}
             {(tracking.status === 'paused' || tracking.status === 'unknown') && (
-              <button className="quiet" onClick={resume}>
-                <RefreshCw />
-                重新查询
-              </button>
+              <>
+                {!tracking.session.hash && (
+                  <label>
+                    钱包中的交易哈希
+                    <input
+                      value={manualHash}
+                      onChange={(e) => setManualHash(e.target.value)}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </label>
+                )}
+                {tracking.session.hash && (
+                  <details>
+                    <summary>更换交易哈希（交易被替换时）</summary>
+                    <label>
+                      钱包中的新交易哈希
+                      <input
+                        value={manualHash}
+                        onChange={(e) => setManualHash(e.target.value)}
+                        spellCheck={false}
+                      />
+                    </label>
+                  </details>
+                )}
+                {!connection ? (
+                  <>
+                    <p>已恢复本地交易进度，请连接原账户。</p>
+                    <WalletPicker disabled={!!activity} onSelect={connect} />
+                  </>
+                ) : (
+                  <button
+                    className="quiet"
+                    disabled={
+                      connection.account !== tracking.session.payload.account ||
+                      !validTransactionHash(manualHash.trim() || tracking.session.hash)
+                    }
+                    onClick={() => resume(manualHash)}
+                  >
+                    <RefreshCw />
+                    重新查询
+                  </button>
+                )}
+                <button className="quiet" disabled={!!activity} onClick={discardProgress}>
+                  清除本地进度
+                </button>
+              </>
             )}
           </div>
         )}

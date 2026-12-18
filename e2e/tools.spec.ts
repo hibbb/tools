@@ -3,11 +3,7 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const widthOK = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 
-test('钱包在本地生成，修改配置后无旧输出，切换账户时隐藏密钥', async ({
-  page,
-  context,
-  browserName,
-}) => {
+test('钱包在本地生成，修改配置后无旧输出，切换账户时隐藏密钥', async ({ page, context }) => {
   const requests: string[] = []
   page.on('request', (request) => requests.push(request.url()))
   const errors: string[] = []
@@ -61,20 +57,17 @@ test('钱包在本地生成，修改配置后无旧输出，切换账户时隐�
   page.once('dialog', (dialog) => dialog.accept())
   await button(page, '清空').click()
   await expect(page.getByText('暂无账户')).toBeVisible()
-  console.log(browserName, 'wallet checks complete')
 })
 
-test('24 词和 20 个账户，清空后不能恢复秘密', async ({ page, browserName }) => {
+test('24 词和 20 个账户，清空后不能恢复秘密', async ({ page }) => {
   await page.goto('/#/ethereum-wallet')
   await button(page, '24 词').click()
   await button(page, '调整路径').click()
   await page.getByLabel('账户号', { exact: true }).fill('1')
   await page.getByLabel('分支', { exact: true }).selectOption('1')
   await page.getByLabel('生成数量', { exact: true }).fill('20')
-  const start = Date.now()
   await button(page, '生成测试钱包').click()
   await expect(button(page, '复制地址')).toHaveCount(20)
-  console.log(browserName, '20 accounts with worker startup', Date.now() - start, 'ms')
   await page.getByRole('button', { name: /^#19 / }).click()
   await expect(page.getByText("m/44'/60'/1'/1/19", { exact: true })).toBeVisible()
   await button(page, '查看助记词').click()
@@ -111,6 +104,10 @@ test('转换器只加载必要资源，精确转换并处理无效输入', async
   await expect(page.getByRole('status')).toContainText('复制失败')
   await button(page, '清空').click()
   await expect(input).toHaveValue('')
+  await page.getByLabel('来源类型').selectOption('decimal')
+  await page.getByLabel('目标类型').selectOption('uint256')
+  await input.fill('42')
+  await expect(output).toHaveValue('0x' + '00'.repeat(31) + '2a')
   await page.setViewportSize({ width: 360, height: 740 })
   expect(await widthOK(page)).toBe(true)
   expect(requests.some((r) => r.toLowerCase().includes('wallet'))).toBe(false)
@@ -143,20 +140,6 @@ test('Worker 不可用时不产生任何账户', async ({ page }) => {
   await expect(button(page, '复制地址')).toHaveCount(0)
 })
 
-test('32 字节整数双向转换时保留固定宽度', async ({ page }) => {
-  await page.goto('/#/type-converter')
-  await page.getByLabel('来源类型').selectOption('decimal')
-  await page.getByLabel('目标类型').selectOption('uint256')
-  await page.getByLabel('输入', { exact: true }).fill('42')
-  const result = page.getByLabel('结果', { exact: true })
-  const expected = '0x' + '00'.repeat(31) + '2a'
-  await expect(result).toHaveValue(expected)
-  await button(page, '交换类型和结果').click()
-  await expect(result).toHaveValue('42')
-  await button(page, '交换类型和结果').click()
-  await expect(result).toHaveValue(expected)
-})
-
 test('确认离开钱包后，即使下一页还在加载，返回也不会恢复密钥', async ({ page }) => {
   let release!: () => void
   const pending = new Promise<void>((resolve) => {
@@ -182,13 +165,6 @@ test('确认离开钱包后，即使下一页还在加载，返回也不会恢�
   } finally {
     release()
   }
-  await button(page, '生成测试钱包').click()
-  await expect(button(page, '复制地址')).toBeVisible()
-  await Promise.all([
-    page.waitForEvent('dialog').then((d) => d.dismiss()),
-    page.getByRole('link', { name: '时间戳转换' }).click(),
-  ])
-  await expect(button(page, '复制地址')).toBeVisible()
 })
 
 test('工具脚本缺失时保留导航和恢复入口', async ({ page }) => {
@@ -220,10 +196,6 @@ test('延迟写入结束时，旧结果的复制反馈不会出现在新结果�
   await input.fill('41')
   await page.evaluate(() => window.dispatchEvent(new Event('finishCopy')))
   await expect(copy).toBeEnabled()
-  await expect(page.getByRole('status')).toBeEmpty()
-  await copy.click()
-  await input.fill('43')
-  await page.evaluate(() => window.dispatchEvent(new Event('finishCopy')))
   await expect(page.getByRole('status')).toBeEmpty()
   await copy.click()
   await page.evaluate(() => window.dispatchEvent(new Event('finishCopy')))

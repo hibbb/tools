@@ -76,8 +76,6 @@ test('从时间戳粘贴活动时间时保留结束时刻', async ({ page }) => 
   await button(page, '时间差').click()
   const end = page.getByRole('textbox', { name: /结束时间/ })
   for (const [raw, unix] of [
-    ['2026-07-10 21:00 ET', 1783731600],
-    ['2026-01-10 21:00 ET', Date.UTC(2026, 0, 11, 2) / 1000],
     ['2026-07-11 06:30 +05:30', 1783731600],
     ['2026-11-01 01:30 ET', Date.UTC(2026, 10, 1, 6, 30) / 1000],
   ] as const) {

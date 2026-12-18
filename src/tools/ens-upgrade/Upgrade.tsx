@@ -1,0 +1,900 @@
+import { useEffect, useRef, useState } from 'react'
+import { formatEther, getAddress, zeroAddress, type Address, type Hex } from 'viem'
+import { Header, CopyButton } from '../../ui/Controls'
+import { TransactionHashLink } from '../../ui/TransactionHash'
+import { transactionPreviewMinutes } from '../../chain/transactionTiming'
+import { css, Modes, Notice, Result, Workbench } from '../../ui/Workbench'
+import {
+  useWalletConnection,
+  WalletError,
+  WalletPicker,
+  type Provider,
+  type WalletOption,
+} from '../../wallet'
+import {
+  canonicalRecords,
+  exportRecords,
+  contracts,
+  identity,
+  UpgradeError,
+  PreparedResolverRequired,
+  type RecordSelector,
+} from './contracts'
+import { separateManager, type MigrationChoice, type ReceiptPlan } from './inspect'
+import { ensSessions, loadDraft, saveDraft, clearDraft, type Draft } from './session'
+import { validTransactionHash, type TransactionSession } from '../../chain/transactionSession'
+import { inspectName, type NameInfo } from './nameInfo'
+import { alchemyEnabled, alchemyProvider, publicProvider } from './publicProvider'
+import { RecordEditor, RecordList } from './RecordEditor'
+import { supportedResolver } from './records'
+import { confirm, preview, request, type Review } from './transaction'
+import styles from './Upgrade.module.css'
+
+type Pending = {
+  session: TransactionSession<ReceiptPlan>
+  provider?: Provider
+  status: 'waiting' | 'paused' | 'failed' | 'success'
+  restored?: boolean
+  note?: string
+}
+function message(e: unknown) {
+  return e instanceof UpgradeError || e instanceof WalletError
+    ? e.message
+    : '未能验证链上数据，请检查钱包节点后重试。'
+}
+function date(seconds: bigint) {
+  return new Date(Number(seconds) * 1000).toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+function packaging(info: Pick<NameInfo, 'wrapped' | 'fuses'>) {
+  return info.wrapped ? (info.fuses & 1 ? '已包装 · 已锁定' : '已包装 · 未锁定') : '未包装'
+}
+
+function AddressResult({
+  label,
+  address,
+  empty = '未设置',
+}: {
+  label: string
+  address: Address
+  empty?: string
+}) {
+  return address === zeroAddress ? (
+    <Result label={label} display={empty} />
+  ) : (
+    <Result label={label} value={address} />
+  )
+}
+
+function Details({ review }: { review: Review }) {
+  const { plan, fee, gas } = review
+  const preparing = plan.action === 'prepare'
+  return (
+    <section>
+      <div className={styles.summaryTitle}>
+        <h2>{preparing ? '部署解析器' : plan.prepared ? '迁移名称（第 2 笔）' : '迁移名称'}</h2>
+        <span className={css.chip}>{plan.name.name}</span>
+      </div>
+      <div className={styles.compact}>
+        <Result label="迁移后所有者" value={plan.owner} />
+        <AddressResult label="迁移后 ETH 地址" address={plan.destination} />
+        {plan.oldDestination !== plan.destination && (
+          <AddressResult label="原 ETH 地址" address={plan.oldDestination} empty="未设置或未核实" />
+        )}
+        <AddressResult
+          label={preparing ? '预计解析器地址' : 'V2 解析器'}
+          address={plan.nextResolver}
+          empty="无"
+        />
+        <Result label="交易目标" value={plan.tx.to} />
+        {!preparing && <Result label="代币接收方" value={getAddress(contracts.receiver)} />}
+        <Result label="交易金额" display="0 ETH" />
+        <Result label="最高网络费" display={formatEther(gas * fee) + ' ETH'} />
+      </div>
+      {separateManager(plan) && (
+        <p>
+          原管理者权限将移除。
+          {plan.destination === plan.manager ? 'ETH 收款地址仍属于原管理者，请核对。' : ''}
+        </p>
+      )}
+      {plan.delegate && <p>已核验 MetaMask EIP-7702 委托。若钱包要求授权新的委托，请取消。</p>}
+      {plan.primary && <p>该名称是收款地址的主名称，迁移后将复核。</p>}
+      {plan.primary === undefined && <p>正向 ETH 地址已核对，反向主名称暂未核实。</p>}
+      <p>
+        {preparing
+          ? '本笔仅部署解析器，部署成功后再迁移。'
+          : '迁移不可逆，原 V1 代币进入 Graveyard。'}
+        {plan.choice.mode === 'discard' ? ' 所有原解析记录将被放弃。' : ''}
+      </p>
+      {!!plan.records.length && (
+        <>
+          <h3>迁移后记录 · {plan.records.length} 条</h3>
+          <RecordList records={plan.records} />
+        </>
+      )}
+    </section>
+  )
+}
+
+function NameSummary({ info }: { info: NameInfo }) {
+  const v1 = info.status === 'v1'
+  const different = v1 && separateManager(info)
+  return (
+    <>
+      <div className={styles.summaryTitle}>
+        <h2>
+          <bdi>{info.name.name}</bdi>
+        </h2>
+        <span className={css.chip}>
+          {v1 ? 'V1 待迁移' : info.status === 'v2' ? 'V2 已注册' : '无可迁移保留位'}
+        </span>
+        {v1 && <span className={css.chip}>{packaging(info)}</span>}
+      </div>
+      <div className={styles.compact}>
+        <AddressResult label="所有者" address={info.owner} />
+        {v1 && (
+          <Result
+            label="管理者"
+            value={different ? info.manager : undefined}
+            display={
+              info.wrapped
+                ? '同所有者（NameWrapper）'
+                : info.manager === zeroAddress
+                  ? '未设置'
+                  : different
+                    ? undefined
+                    : '同所有者'
+            }
+          />
+        )}
+        <Result
+          label={v1 ? 'V1 到期（本地）' : '到期（本地）'}
+          display={info.expiry ? date(info.expiry) : '无'}
+        />
+        {v1 && <Result label="迁移后到期（本地）" display={date(info.reservedExpiry)} />}
+        <AddressResult label="解析器" address={info.resolver} />
+      </div>
+      {different && <p>迁移后原管理者的权限会被移除。</p>}
+      {v1 && (info.fuses & 1) !== 0 && <Notice message="此名称已锁定，请使用 ENS App 迁移。" />}
+    </>
+  )
+}
+
+export default function Upgrade({ onSession }: { onSession: (active: boolean) => void }) {
+  const [initial] = useState(() => ({ session: ensSessions.read(), draft: loadDraft() }))
+  const savedProof =
+    initial.session?.phase === 'prepared'
+      ? initial.session.hash
+      : (initial.session?.payload.prepared ?? initial.draft?.proof)
+  const [draft, setDraft] = useState<Draft>(() => ({
+    input: initial.session?.payload.name.name ?? initial.draft?.input ?? '',
+    proof: savedProof ?? '',
+    entries: initial.session?.payload.records ?? initial.draft?.entries ?? [],
+    mode: initial.session
+      ? initial.session.payload.records.length
+        ? 'preserve'
+        : 'discard'
+      : (initial.draft?.mode ?? 'discard'),
+  }))
+  const { input, mode, entries, proof } = draft
+  const [needsProof, setNeedsProof] = useState(false)
+  const resumeDraft = useRef(!!initial.session || !!initial.draft)
+  const [review, setReview] = useState<Review>()
+  const [accepted, setAccepted] = useState(false)
+  const [removeManager, setRemoveManager] = useState(false)
+  const needsConsent = review?.plan.action === 'migrate' && separateManager(review.plan)
+  const [info, setInfo] = useState<NameInfo>()
+  const [allowPartial, setAllowPartial] = useState(false)
+  const [extraSelectors, setExtraSelectors] = useState<RecordSelector[]>([])
+  const ready = accepted && (!needsConsent || removeManager)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
+  const [tracking, setTracking] = useState<Pending | undefined>(() =>
+    initial.session
+      ? {
+          session: initial.session,
+          status:
+            initial.session.phase === 'prepared' && initial.session.payload.action === 'prepare'
+              ? 'success'
+              : 'paused',
+          restored: true,
+          note:
+            initial.session.phase === 'prepared'
+              ? undefined
+              : '已恢复本地交易进度，请连接原钱包后核验。',
+        }
+      : undefined,
+  )
+  const [manualHash, setManualHash] = useState('')
+  const activeRun = useRef<{ controller: AbortController; signing: boolean } | undefined>(undefined)
+  const locked = tracking?.status === 'waiting' || tracking?.status === 'paused'
+  const guarded = locked || busy === '等待钱包确认'
+  const done = tracking?.status === 'success'
+  const prepared = done && tracking.session.payload.action === 'prepare'
+  function updateDraft(patch: Partial<Draft>) {
+    setDraft((current) => ({ ...current, ...patch }))
+  }
+  function clear(reason = '') {
+    setReview(undefined)
+    setAccepted(false)
+    setRemoveManager(false)
+    setError(reason)
+  }
+  const { wallet, connect, disconnect, connecting } = useWalletConnection((reason) => {
+    const active = activeRun.current
+    active?.controller.abort()
+    if (active && !active.signing) {
+      activeRun.current = undefined
+      setBusy('')
+    }
+    setTracking((pending) =>
+      pending?.status === 'waiting' && pending.session.hash
+        ? {
+            ...pending,
+            status: 'paused',
+            provider: undefined,
+            note: reason || '请重新连接原钱包。',
+          }
+        : pending,
+    )
+    if (info) {
+      setInfo(undefined)
+      resumeDraft.current = true
+    }
+    clear(reason)
+  })
+  const disabled = !!busy || connecting || locked
+  useEffect(() => {
+    if (done && !prepared) clearDraft()
+    else saveDraft(draft)
+  }, [draft, done, prepared])
+  useEffect(
+    () => () => {
+      activeRun.current?.controller.abort()
+      activeRun.current = undefined
+    },
+    [],
+  )
+  useEffect(() => {
+    onSession(guarded)
+    if (!guarded) return
+    function warn(e: BeforeUnloadEvent) {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [guarded, onSession])
+  useEffect(
+    () =>
+      ensSessions.subscribe(() => {
+        const saved = ensSessions.read()
+        if (!tracking || tracking.status !== 'paused' || !saved || saved.id !== tracking.session.id)
+          return
+        if (saved.phase === 'prepared' && saved.payload.action === 'prepare') {
+          restorePrepared(saved)
+          setTracking({ ...tracking, session: saved, status: 'success', restored: true })
+        } else if (saved.hash && saved.hash !== tracking.session.hash) {
+          setTracking({ ...tracking, session: saved, note: '已恢复交易哈希，请核验原交易。' })
+        }
+      }),
+    [tracking],
+  )
+  useEffect(() => {
+    if (!review) return
+    function expire() {
+      if (Date.now() >= review!.expires) clear('预览已过期，请重新检查。')
+    }
+    const timer = setTimeout(expire, Math.max(0, review.expires - Date.now()))
+    document.addEventListener('visibilitychange', expire)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', expire)
+    }
+  }, [review])
+  useEffect(() => {
+    if (!tracking || tracking.status !== 'waiting' || !tracking.session.hash || !tracking.provider)
+      return
+    const pending = tracking,
+      hash = tracking.session.hash,
+      provider = tracking.provider
+    const controller = new AbortController()
+    let stopped = false,
+      count = 0,
+      timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      try {
+        const status = await confirm(provider, hash, pending.session.payload, controller.signal)
+        if (stopped) return
+        if (status === 'pending' && ++count < 24) {
+          timer = setTimeout(poll, 5000)
+          return
+        }
+        let saved = pending.session
+        if (status === 'success' && saved.payload.action === 'prepare') {
+          try {
+            saved = ensSessions.update(saved, 'prepared', hash)
+          } catch {
+            setError('本地保存失败，请复制部署交易哈希和记录清单。')
+          }
+          restorePrepared(saved)
+        } else if (status === 'success' || status === 'failed') {
+          try {
+            ensSessions.remove(saved.id)
+          } catch {
+            /* receipt has been verified */
+          }
+        }
+        setTracking({
+          ...pending,
+          session: saved,
+          status: status === 'pending' ? 'paused' : status,
+          restored: false,
+        })
+      } catch (e) {
+        if (!stopped) setTracking({ ...pending, status: 'paused', note: message(e) })
+      }
+    }
+    void poll()
+    return () => {
+      stopped = true
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [tracking])
+
+  function restorePrepared(saved: TransactionSession<ReceiptPlan>) {
+    updateDraft({ proof: saved.hash ?? '', entries: saved.payload.records, mode: 'preserve' })
+    resumeDraft.current = true
+  }
+  function saveHash(saved: TransactionSession<ReceiptPlan>, hash: Hex) {
+    try {
+      return ensSessions.update(saved, 'pending', hash)
+    } catch {
+      setError('保存交易哈希失败，请保留交易哈希。')
+      return { ...saved, hash, phase: 'pending' as const }
+    }
+  }
+
+  async function run(
+    label: string,
+    action: (valid: () => boolean, signal: AbortSignal, markSigning: () => void) => Promise<void>,
+  ) {
+    if (disabled || activeRun.current) return
+    const active = { controller: new AbortController(), signing: false }
+    activeRun.current = active
+    const valid = () => !active.controller.signal.aborted
+    setBusy(label)
+    clear()
+    if (!prepared) setTracking(undefined)
+    setManualHash('')
+    try {
+      await action(valid, active.controller.signal, () => {
+        active.signing = true
+      })
+    } catch (e) {
+      if (valid()) {
+        if (e instanceof PreparedResolverRequired) setNeedsProof(true)
+        setError(message(e))
+      }
+    } finally {
+      if (activeRun.current === active) {
+        activeRun.current = undefined
+        setBusy('')
+      }
+    }
+  }
+  function checkInfo(discover = false, selectors = extraSelectors, keepMode = false) {
+    void run(discover ? '正在查找解析记录' : '正在读取名称信息', async (valid, signal) => {
+      const provider = wallet?.provider ?? (alchemyEnabled ? alchemyProvider : publicProvider)
+      const result = await inspectName(provider, input, discover, selectors, signal)
+      if (valid()) {
+        setInfo(result)
+        const restoring = resumeDraft.current || prepared
+        const keep =
+          restoring && mode === 'preserve' && supportedResolver(result.resolver) && !!entries.length
+        const supports = !!supportedResolver(result.resolver)
+        updateDraft({
+          entries: keep ? entries : result.records,
+          mode: supports && (restoring || keepMode) ? mode : supports ? 'preserve' : 'discard',
+        })
+        resumeDraft.current = false
+        setAllowPartial(false)
+        setExtraSelectors(selectors)
+      }
+    })
+  }
+  function checkName() {
+    if (!wallet || !info) return
+    void run('正在检查名称并模拟交易', async (valid, signal) => {
+      const choice: MigrationChoice = {
+        mode,
+        info,
+        records: mode === 'preserve' ? canonicalRecords(entries) : [],
+        allowPartial,
+      }
+      const result = await preview(wallet, input, proof, undefined, choice, signal)
+      if (valid()) setReview(result)
+    })
+  }
+  function send() {
+    if (!review || !wallet || !ready) return
+    void run('正在重新核验', async (valid, signal, markSigning) => {
+      const checked = await preview(wallet, input, proof, review, undefined, signal)
+      if (!valid() || document.hidden || location.hash !== '#/ens-upgrade')
+        throw new UpgradeError('页面状态已变化，请重新预览。')
+      const provider = wallet.provider
+      const previous = prepared ? tracking.session : undefined
+      let saved: TransactionSession<ReceiptPlan>
+      try {
+        saved = await ensSessions.begin(checked.plan, previous?.id)
+      } catch (e) {
+        throw new UpgradeError(e instanceof Error ? e.message : '无法保存本地交易进度。')
+      }
+      if (!valid() || document.hidden || location.hash !== '#/ens-upgrade') {
+        ensSessions.cancel(saved, previous)
+        throw new UpgradeError('页面状态已变化，请重新预览。')
+      }
+      markSigning()
+      setTracking({ session: saved, provider, status: 'waiting' })
+      setBusy('等待钱包确认')
+      try {
+        const hash = await provider.request({
+          method: 'eth_sendTransaction',
+          params: [request(checked)],
+        })
+        if (!validTransactionHash(hash)) throw Error()
+        saved = saveHash(saved, hash)
+        setTracking({
+          session: saved,
+          provider: valid() ? provider : undefined,
+          status: valid() ? 'waiting' : 'paused',
+          note: valid() ? undefined : '钱包连接已变化，请重新连接原钱包核验交易。',
+        })
+      } catch (e) {
+        if ((e as { code?: number })?.code === 4001) {
+          try {
+            ensSessions.cancel(saved, previous)
+          } catch {
+            /* storage unavailable */
+          }
+          setTracking(previous ? { session: previous, provider, status: 'success' } : undefined)
+          setError('已取消交易，请重新检查后再试。')
+        } else setTracking({ session: saved, provider, status: 'paused' })
+      }
+    })
+  }
+  async function connectWallet(option: WalletOption) {
+    if (activeRun.current || busy || connecting || tracking?.status === 'waiting') return
+    clear()
+    if (!locked && !prepared) {
+      setTracking(undefined)
+      setManualHash('')
+    }
+    try {
+      const next = await connect(option)
+      if ((locked || prepared) && tracking?.session.payload.owner !== next.account)
+        disconnect('请连接该交易的原持有人钱包。')
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+  function resumeTransaction() {
+    if (!tracking || !wallet || wallet.account !== tracking.session.payload.owner) return
+    const hash = manualHash.trim() || tracking.session.hash
+    if (!validTransactionHash(hash)) return
+    setTracking({
+      ...tracking,
+      session: saveHash(tracking.session, hash),
+      provider: wallet.provider,
+      status: 'waiting',
+      note: undefined,
+    })
+  }
+  function discardProgress() {
+    if (!tracking) return
+    const text = prepared
+      ? '清除本地进度不会撤销已部署的解析器。确定清除吗？'
+      : '请先在钱包或区块浏览器确认交易结果。确定清除本地进度吗？'
+    if (!window.confirm(text)) return
+    try {
+      ensSessions.remove(tracking.session.id)
+    } catch {
+      setError('无法清除本地进度。')
+      return
+    }
+    clearDraft()
+    setTracking(undefined)
+    setDraft({ input: '', proof: '', entries: [], mode: 'discard' })
+    setNeedsProof(false)
+    setInfo(undefined)
+    clear()
+  }
+  let normalized = '',
+    invalid = ''
+  if (input.trim())
+    try {
+      normalized = identity(input).name
+    } catch (e) {
+      invalid = message(e)
+    }
+  return (
+    <>
+      <Header
+        title="ENS 升级"
+        subtitle="将一个二级 .eth 名称从 ENSv1 升级到 ENSv2，持有人保持不变。"
+      >
+        <p>
+          支持本人持有的未包装或未锁定二级 .eth。升级不可逆，锁定名称及复杂子名称请使用 ENS App。
+        </p>
+        <p>
+          保留解析需先部署解析器、再迁移，共两笔交易。放弃解析只需一笔。预览有效期{' '}
+          {transactionPreviewMinutes} 分钟，单笔最高网络费限制为 0.01 ETH。
+        </p>
+        <p>如第一笔部署成功后中断，可以用部署交易哈希和同一记录清单恢复，无需重复部署。</p>
+        <p>
+          第三方查询服务可能看到
+          IP、名称哈希和公开地址。钱包历史日志查询失败时才启用备用历史索引，工具会核对区块和权限。
+        </p>
+        <p>
+          <a href="https://app.ens.domains/" target="_blank" rel="noopener noreferrer">
+            ENS App ↗
+          </a>
+        </p>
+      </Header>
+      <Workbench>
+        <div className={styles.layout}>
+          <section>
+            <div className="row">
+              <h2>Ethereum 主网</h2>
+              {wallet ? (
+                <button
+                  className="quiet"
+                  disabled={busy === '等待钱包确认'}
+                  onClick={() => disconnect()}
+                >
+                  断开连接
+                </button>
+              ) : (
+                <WalletPicker
+                  disabled={!!busy || connecting || tracking?.status === 'waiting'}
+                  onSelect={(option) => void connectWallet(option)}
+                />
+              )}
+            </div>
+            {wallet && (
+              <div className={styles.compact}>
+                <Result label="钱包账户" value={wallet.account} />
+              </div>
+            )}
+            <div className={styles.queryRow}>
+              <label>
+                ENS 名称
+                <input
+                  value={input}
+                  disabled={disabled || prepared}
+                  placeholder="example.eth"
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => {
+                    resumeDraft.current = false
+                    setDraft({ input: e.target.value, mode: 'discard', entries: [], proof: '' })
+                    setInfo(undefined)
+                    setExtraSelectors([])
+                    clear()
+                    setTracking(undefined)
+                    setNeedsProof(false)
+                  }}
+                />
+              </label>
+              <button
+                className="primary"
+                disabled={disabled || !normalized}
+                onClick={() => {
+                  setInfo(undefined)
+                  if (!resumeDraft.current && !prepared) updateDraft({ entries: [] })
+                  checkInfo()
+                }}
+              >
+                检查名称
+              </button>
+            </div>
+            {normalized && normalized !== input && (
+              <p>
+                规范化名称 · <bdi>{normalized}</bdi>
+              </p>
+            )}
+            <Notice message={invalid} />
+
+            {(connecting || busy) && <p role="status">{connecting ? '正在连接钱包' : busy}…</p>}
+            <Notice message={error} />
+          </section>
+          {info && (
+            <>
+              <section>
+                <NameSummary info={info} />
+                {info.status === 'v1' &&
+                  info.resolver !== zeroAddress &&
+                  (mode === 'discard' || (info.fuses & 1) !== 0) && (
+                    <>
+                      <h3>
+                        原解析记录 · {info.records.length} 条{info.complete ? '' : '（可能不完整）'}
+                      </h3>
+                      <RecordList records={info.records} />
+                    </>
+                  )}
+              </section>
+              {info.status === 'v1' && !(info.fuses & 1) && (!done || prepared) && !review && (
+                <section>
+                  <h2>
+                    {supportedResolver(info.resolver)
+                      ? '迁移策略'
+                      : info.resolver === zeroAddress
+                        ? '直接迁移'
+                        : '放弃原解析'}
+                  </h2>
+                  {!disabled && !prepared && supportedResolver(info.resolver) && (
+                    <Modes
+                      label="迁移策略"
+                      options={
+                        [
+                          ['discard', '放弃解析'],
+                          ['preserve', '保留解析'],
+                        ] as const
+                      }
+                      value={mode}
+                      onChange={(value) => {
+                        updateDraft({ mode: value, proof: '' })
+                        setAllowPartial(false)
+                        setNeedsProof(false)
+                        clear()
+                      }}
+                    />
+                  )}
+                  {mode === 'discard' ? (
+                    <p>
+                      {info.resolver === zeroAddress
+                        ? '未设置直接解析器，迁移只需一笔交易。请确认无父级或链下解析依赖。'
+                        : '迁移只需一笔交易，原解析记录及相关服务可能失效。'}
+                      {!supportedResolver(info.resolver) && info.resolver !== zeroAddress
+                        ? ' 当前解析器暂不支持自动复制，如需保留请使用 ENS App。'
+                        : ''}
+                    </p>
+                  ) : !supportedResolver(info.resolver) ? (
+                    <Notice message="原解析器暂不支持自动复制，请选择放弃解析或使用 ENS App。" />
+                  ) : (
+                    <>
+                      <div className={styles.inline}>
+                        <p>
+                          {info.complete
+                            ? `已发现 ${info.records.length} 条标准记录`
+                            : '常用记录 · 尚未完整发现'}
+                        </p>
+                        <button
+                          className="quiet"
+                          title="重新读取并重置拟写入清单"
+                          disabled={disabled}
+                          onClick={() => checkInfo(true, extraSelectors, true)}
+                        >
+                          发现全部记录
+                        </button>
+                      </div>
+                      <Notice message={info.failed.join('，')} />
+                      {!!info.unsupported.length && (
+                        <Notice message={'暂不能自动复制：' + info.unsupported.join('，')} />
+                      )}
+
+                      <p>部署新解析器并迁移，共两笔交易。</p>
+                      <RecordEditor
+                        records={entries}
+                        original={info.records}
+                        disabled={disabled || prepared}
+                        onLookup={(item) =>
+                          checkInfo(info.complete, [...extraSelectors, item], true)
+                        }
+                        onChange={(value) => {
+                          updateDraft({ entries: value })
+                          clear()
+                        }}
+                      />
+                      {!info.complete && (
+                        <label className={css.check}>
+                          <input
+                            type="checkbox"
+                            checked={allowPartial}
+                            disabled={disabled}
+                            onChange={(e) => {
+                              clear()
+                              setAllowPartial(e.target.checked)
+                            }}
+                          />
+                          理解当前清单可能不完整，仅保留已确认的记录。
+                        </label>
+                      )}
+                    </>
+                  )}
+                  {mode === 'preserve' && !prepared && (needsProof || !!proof) && (
+                    <label>
+                      解析器部署交易哈希
+                      <input
+                        disabled={disabled}
+                        value={proof}
+                        placeholder="0x…"
+                        autoComplete="off"
+                        onChange={(e) => {
+                          updateDraft({ proof: e.target.value })
+                          clear()
+                          setTracking(undefined)
+                        }}
+                      />
+                    </label>
+                  )}
+                  <div className={styles.inline}>
+                    {!locked && (
+                      <button
+                        className="primary"
+                        onClick={checkName}
+                        disabled={
+                          !wallet ||
+                          wallet.account !== info.owner ||
+                          disabled ||
+                          (mode === 'preserve' &&
+                            (!supportedResolver(info.resolver) ||
+                              !entries.length ||
+                              (!info.complete && !allowPartial))) ||
+                          (!!proof.trim() && !validTransactionHash(proof.trim()))
+                        }
+                      >
+                        {prepared ? '预览名称升级' : '检查并预览'}
+                      </button>
+                    )}
+                    {!wallet && <p>请连接名称所有者的钱包以预览交易。</p>}
+                    {wallet && wallet.account !== info.owner && <p>当前钱包不是名称所有者。</p>}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+          {review && (
+            <>
+              <Details review={review} />
+              <section>
+                {needsConsent && (
+                  <label className={css.check}>
+                    <input
+                      type="checkbox"
+                      checked={removeManager}
+                      onChange={(e) => setRemoveManager(e.target.checked)}
+                    />
+                    我确认升级后不保留原管理者的权限，并已核对迁移后的收款及解析设置。
+                  </label>
+                )}
+                <label className={css.check}>
+                  <input
+                    type="checkbox"
+                    checked={accepted}
+                    onChange={(e) => setAccepted(e.target.checked)}
+                  />
+                  {review.plan.action === 'prepare'
+                    ? '已核对新解析器记录，了解准备交易会单独消耗 Gas。'
+                    : review.plan.choice.mode === 'discard'
+                      ? '已确认放弃全部原解析，核对持有人及接收方，无依赖子名称，了解升级不可逆。'
+                      : '已核对持有人、新解析器记录和接收方，确认无依赖子名称，了解升级不可逆。'}
+                </label>
+                <div className={css.bar}>
+                  <button className="primary" disabled={!ready || disabled} onClick={send}>
+                    {review.plan.action === 'prepare' ? '确认准备解析器' : '确认升级'}
+                  </button>
+                  <button className="quiet" onClick={() => clear()}>
+                    取消预览
+                  </button>
+                </div>
+              </section>
+            </>
+          )}
+          {tracking && (
+            <section>
+              <h2>
+                {tracking.status === 'waiting'
+                  ? tracking.session.hash
+                    ? '等待链上核验'
+                    : '等待钱包确认'
+                  : done
+                    ? prepared
+                      ? tracking.restored
+                        ? '已恢复解析器部署进度'
+                        : '解析器已准备，名称仍在 V1'
+                      : '升级成功 · ENSv2'
+                    : tracking.status === 'failed'
+                      ? '交易已回退'
+                      : '交易结果待核实'}
+              </h2>
+              <p>
+                <bdi>{tracking.session.payload.name.name}</bdi> ·{' '}
+                {tracking.session.payload.action === 'prepare' ? '准备解析器' : '迁移名称'}
+              </p>
+              {tracking.session.hash && (
+                <Result
+                  label="交易哈希"
+                  value={tracking.session.hash}
+                  display={<TransactionHashLink hash={tracking.session.hash} />}
+                />
+              )}
+              {prepared && (
+                <>
+                  <Result
+                    label={tracking.restored ? '待核验解析器' : '已部署解析器'}
+                    value={tracking.session.payload.nextResolver}
+                  />
+                  <div className={styles.inline}>
+                    <CopyButton
+                      value={exportRecords(tracking.session.payload.records)}
+                      label="复制记录清单"
+                    />
+                  </div>
+                  <p>已保存部署进度。返回此工具后可重新检查名称并继续迁移。</p>
+                </>
+              )}
+              {prepared && (
+                <button className="quiet" disabled={!!busy} onClick={discardProgress}>
+                  清除本地恢复进度
+                </button>
+              )}
+              {done && !prepared && (
+                <>
+                  <Result label="已核验持有人" value={tracking.session.payload.owner} />
+                  {separateManager(tracking.session.payload) && (
+                    <Result label="原管理者权限" display="已核验 · 未保留" />
+                  )}
+                  {tracking.session.payload.destination !== zeroAddress && (
+                    <Result
+                      label="已核验 ETH 收款地址"
+                      value={tracking.session.payload.destination}
+                    />
+                  )}
+                </>
+              )}
+              {tracking.status === 'paused' && (
+                <>
+                  <Notice message={tracking.note || '请核对钱包交易记录，确认前请勿重复发送。'} />
+                  <label>
+                    {tracking.session.hash ? '替换交易哈希（如有）' : '钱包中的交易哈希'}
+                    <input
+                      value={manualHash}
+                      onChange={(e) => setManualHash(e.target.value)}
+                      spellCheck={false}
+                      placeholder="0x…"
+                    />
+                  </label>
+                  <div>
+                    {!wallet && <p>请先连接原持有人钱包，以便核验已保存交易。</p>}
+                    <button
+                      className="primary"
+                      disabled={
+                        !wallet ||
+                        wallet.account !== tracking.session.payload.owner ||
+                        !validTransactionHash(manualHash.trim() || tracking.session.hash)
+                      }
+                      onClick={resumeTransaction}
+                    >
+                      重新核验
+                    </button>
+                    <button className="quiet" onClick={discardProgress}>
+                      清除本地进度
+                    </button>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+        </div>
+      </Workbench>
+    </>
+  )
+}

@@ -320,7 +320,7 @@ dialog::backdrop {
   }
   nav a {
     margin-block: 2px;
-    padding-block: clamp(5px, calc(3vh - 17px), 10px);
+    padding-block: clamp(4px, calc(3vh - 19px), 10px);
   }
   nav a + .nav-title {
     margin-top: 10px;
@@ -388,4 +388,22 @@ dialog::backdrop {
   header > button.quiet {
     font-size: 12px;
   }
+}
+
+.transaction-link,
+.transaction-hash {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.transaction-link {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.75;
+}
+.transaction-link svg {
+  width: 14px;
+  height: 14px;
 }

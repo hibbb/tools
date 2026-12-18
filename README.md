@@ -1,6 +1,6 @@
 # Tools
 
-测试钱包、地址、转换与合约开发工具在浏览器本地计算。首页 Gas Tracker 自动通过 PublicNode 查询主网费用和 Chainlink ETH/USD 参考价。Gas、批量余额和 ENS 可通过浏览器钱包的 RPC 节点只读查询 Ethereum 主网。ENS 默认使用 Resolvio，无需钱包。ETH 包装与解包使用真实资产。
+测试钱包、地址、转换与合约开发工具在浏览器本地计算。首页 Gas Tracker 自动通过 PublicNode 查询主网费用和 Chainlink ETH/USD 参考价。Gas、批量余额和 ENS 可通过浏览器钱包的 RPC 节点只读查询 Ethereum 主网。ENS 默认使用 Resolvio，无需钱包。ETH 包装与解包、ENS 升级涉及真实资产。
 
 **测试钱包仅供开发测试。** 生成的密钥也能控制主网资产，请勿转入真实资金。浏览器扩展、屏幕共享及系统剪贴板可能接触已显示或复制的内容。应用不持久化钱包，离开钱包页、刷新或清空后无法从应用找回。
 
@@ -106,7 +106,7 @@ Gas Tracker 通过当前节点读取 Chainlink ETH/USD 主网代理合约 [`0x5f
 
 - [Resolvio](https://www.resolvio.xyz/) 提供[无需密钥的公共接口](https://docs.namespace.ninja/user-guide/resolvio)。使用 Resolvio 时，只有点击查询，才会向 `api.resolvio.xyz` 发送规范化名称或地址。正查使用 `/ens/v2/profile/:name`，反查使用 `/ens/v2/reverse/:address/profile`。第三方可看到查询内容和请求 IP，响应可能来自缓存。反查会核对服务返回的名称和 ETH 地址是否匹配，但不代表独立的链上验证。
 - 两个来源均可一次查询 ETH、Base、Arbitrum、Optimism、Polygon、Celo、Bitcoin、Solana 地址、内容哈希和 12 个常用文本键，包括头像、简介、网站、邮箱、社交账号等。Resolvio 记录需通过链标识核对。Bitcoin 校验主网 Base58Check 或 [Bech32 / Bech32m](https://bips.dev/350/) 地址，Solana 校验 Base58 解码后的 32 字节长度。格式检查不能证明地址归属。仅展示实际返回的记录，不枚举自定义键。头像和链接以纯文本呈现。失败时不会自动改用另一来源。
-- 生产预览和 Vercel 上，主页面和本地计算 Worker 使用 `connect-src 'none'`。仅允许 `assets/resolvio.worker-*.js` 访问 `https://api.resolvio.xyz/ens/v2/`，`assets/gas.worker-*.js` 访问 `https://ethereum-rpc.publicnode.com`。其他托管环境需同步配置这些响应头规则。
+- 生产预览和 Vercel 上，主页面和本地计算 Worker 使用 `connect-src 'none'`。仅允许 `assets/resolvio.worker-*.js` 访问 `https://api.resolvio.xyz/ens/v2/`，`assets/ensLogs.worker-*.js` 访问 `https://eth.blockscout.com`、`https://api.routescan.io` 与 `https://ethereum-rpc.publicnode.com`，`assets/gas.worker-*.js` 访问 `https://ethereum-rpc.publicnode.com`。其他托管环境需同步配置这些响应头规则。
 
 ## 浏览器钱包连接
 
@@ -114,6 +114,38 @@ Gas Tracker 通过当前节点读取 Chainlink ETH/USD 主网代理合约 [`0x5f
 - 钱包名称、图标和反向域名由扩展自行声明，不能证明来源。请在熟悉的扩展弹窗中核对账户、网络及交易详情。拒绝连接不会自动尝试其他钱包。
 - 同时只使用一个钱包。点击「断开」后可重新选择。切换账户、网络或断开连接会清除当前会话及预览，已发出的交易仍由原钱包跟踪。离开工具页后不会自动重连。
 - 多钱包手动检查可在安装两个支持 EIP-6963 的扩展后打开选择框，先取消再选择非默认钱包，核对弹窗和账户。预览后断开并改选另一个钱包，确认旧预览消失。无需签名或发送交易。
+
+### ENS 升级 `#/ens-upgrade`
+
+**迁移不可逆。** 支持 Ethereum 主网单个有效的二级 .eth 名称（未包装或已包装未锁定），新持有人固定为 V1 实际持有人。已锁定、存在有效子名称或不满足迁移协议的名称请使用 [ENS App](https://app.ens.domains/) 核对。参见 [迁移协议](https://docs.ens.domains/ensv2/migration/)。
+
+1. 输入名称，点击「检查名称」。默认通过已连接的钱包节点，未连接时通过公共 RPC 读取版本、实际持有人、管理者、包装状态、解析器及常用记录。查询失败与没有记录分别显示。初步查询不依赖历史日志。连接名称持有人钱包后才可以预览或发送交易。
+2. 选择「放弃全部解析」或「构建新解析器」。前者迁移时指定零解析器，原收款、头像、内容及依赖正向解析的主名称可能失效。后者在已验证的标准 V1 PublicResolver 中读取地址（包含多链与默认 EVM）、任意文本及 contenthash，可通过历史事件发现其他键，或手动补查。用户可以编辑原始记录、补充、移除或保存、恢复 JSON 清单。
+3. 构建新解析器通过官方 VerifiableFactory 部署独立 [PermissionedResolver](https://docs.ens.domains/ensv2/permissioned-resolver/)，由持有人获得记录管理角色。初始化写入经确认的记录清单，部署后核对实例来源、角色和逐项记录。只有准备交易已核验成功才允许引用新解析器地址。第一笔成功后名称仍在 V1，若操作中断，凭准备交易哈希及同一清单恢复。
+4. 迁移交易调用 BaseRegistrar 或 NameWrapper 的带数据 safeTransferFrom，把当前单名称代币交给 [UnlockedMigrationController](https://etherscan.io/address/0xab821ca676cf2e0790fa273526a165cfa86aeb64)。指定原持有人及零解析器或已验证的新解析器，旧代币进入 Graveyard。每笔交易仅支付网络费，不要求全局授权或新的账户委托。钱包中仔细核对目标、数据及网络费。
+5. 页面预览 5 分钟内有效，每笔均模拟交易并限制最高网络费为 0.01 ETH。签名前检查所有权、授权、记录和状态，交易发送后核对交易输入、回执、铸造事件、归属、权限、解析器及所选记录。回执未知时保留交易哈希并重新核验，避免重复发送。名称、拟迁移记录及部署证明的本地草稿保留 7 天；待确认交易与准备完成的解析器进度保留至核验完成或手动清除。返回工具后需连接原钱包重新核验，旧预览和用户确认不会恢复。
+
+**范围与风险**
+
+- 未包装名称存在独立 V1 管理者时，迁移后失去管理权限，需单独确认。旧收款地址可能属于原管理者，保留或修改地址应逐项核对。钱包确认到区块收录之间仍可能有 V1 记录或归属变化。
+- 支持经代码哈希核验的普通账户及现有 MetaMask EIP-7702 委托账户。V1 代币全局授权不会继承为 V2 名称权限，原授权在迁移前和其他 V1 名称仍有影响。迁移无需扫描或撤销 V1 全局授权。发现 V2 Registry 全局授权则停止。
+- 自动记录发现基于标准 PublicResolver 事件与同一区块的当前存储值，处理记录版本清空和默认 EVM 地址回退。历史查询失败、自定义解析器或不支持的记录应显示不完整。只保证所选且逐项核验的条目，无法自动完整复制链下、通配符、子名称、Pubkey、DNS 和其他复杂记录。对不完整的清单需要明确确认，禁止把查询失败视为空记录。新解析器独立部署，无共享记录和升级权限。
+- 历史日志优先使用钱包节点（未连接时使用公共 RPC），长历史请求失败才使用可用的 Alchemy、Blockscout 或 Routescan。使用距最新区块 32 个区块的历史锚点，并由钱包节点或备用 PublicNode 补齐最近区块。签名前可复用同一操作内经区块哈希核验的历史前缀。第三方可见 IP、名称哈希、公开账户及合约地址，查询依赖数据源完整返回事件。发现 V2 权限、子名称安全检查等不完整时暂停迁移。
+- 预置解析器由原持有人管理，日后转让名称需核对解析器及权限。迁移后建议在 [ENS Explorer](https://explorer.ens.domains/) 复查再用于收款。
+
+### 本地 Alchemy RPC（可选）
+
+如有自己的 Alchemy Ethereum Mainnet API Key，可以在项目根目录的 `.env.local` 配置并重新启动 `pnpm dev`。
+
+```dotenv
+ALCHEMY_API_KEY=你的Alchemy_API_Key
+# 仅支持长历史查询的套餐才开启，默认 false
+ALCHEMY_HISTORY=false
+```
+
+`ALCHEMY_API_KEY` 由 Vite 本地开发服务器读取，只向固定的 Alchemy 主网端点转发白名单内的只读 RPC。配置后，ENS 升级的自动来源仍优先使用已连接钱包，未连接钱包时可使用 Alchemy。近期日志补查可使用免费套餐的 10 区块分段请求。此配置只在本机开发服务启用，避免把密钥或开放代理发布至公开部署。公开站点仍可使用钱包自定义 Alchemy RPC 和原有索引服务。不要为 API Key 添加 `VITE_` 前缀。若 Alchemy 已启用域名或 IP 白名单，需要允许本机开发 Origin 或服务器出口 IP。只有支持长范围 eth_getLogs 的套餐才能设置 `ALCHEMY_HISTORY=true`。此时钱包历史查询失败后可使用 Alchemy 补查，再回退 Blockscout、Routescan。
+
+`.env.local` 已由 Git 忽略，密钥不会进入浏览器构建产物。参见 [Alchemy 日志查询限制](https://www.alchemy.com/docs/chains/ethereum/ethereum-api-endpoints/eth-get-logs)。
 
 ### 给新工具接入钱包
 
@@ -141,7 +173,7 @@ return wallet ? (
 
 1. **无需转账的检查**。连接后输入金额，点击「预览包装」或「预览解包」。检查账户、收款方、方向、附带 ETH 和网络费，点击「返回」即可结束。预览和签名前分别读取新的区块，按区块高度核对代码、余额和模拟调用，并复查区块哈希。Gas 估算仍使用钱包当前报价。余额无法确认时不显示「全部」。仅预览不会请求签名。点击中间的箭头切换方向。
 2. **实际提交**。只有点击「确认并在钱包中签名」后才请求 `eth_sendTransaction`。确认钱包弹窗中主网、账户、合约、调用、金额与费用均符合预期，否则拒绝。转换比例 1:1，两种操作都需 ETH 支付网络费。
-3. **费用与交易结果**。预览有效期 60 秒。Gas 估算限制在 21,000 至 100,000，申请量加 20% 余量，单价上限取两倍区块基础费加建议优先费。钱包节点不支持 `eth_maxPriorityFeePerGas` 时，用同一节点的 `eth_gasPrice` 减去基础费估算优先费。若差值不为正则停止预览。预估费用上限超过 0.01 ETH 时工具拒绝提交，此限制不约束钱包端自行修改的费用。上链后核对[交易回执](https://ethereum.org/en/developers/docs/apis/json-rpc/#eth_gettransactionreceipt)、事件和对应高度的区块哈希。首次收录不代表链上最终确定。已有哈希但回执无法核实时，可用「重新查询」检查原交易，不会重新发送。交易被替换、钱包断连、状态未知或离开页面后请先查钱包或 Etherscan，避免重复提交。
+3. **费用与交易结果**。预览有效期 5 分钟。Gas 估算限制在 21,000 至 100,000，申请量加 20% 余量，单价上限取两倍区块基础费加建议优先费。钱包节点不支持 `eth_maxPriorityFeePerGas` 时，用同一节点的 `eth_gasPrice` 减去基础费估算优先费。若差值不为正则停止预览。预估费用上限超过 0.01 ETH 时工具拒绝提交，此限制不约束钱包端自行修改的费用。上链后核对[交易回执](https://ethereum.org/en/developers/docs/apis/json-rpc/#eth_gettransactionreceipt)、事件和对应高度的区块哈希。首次收录不代表链上最终确定。已有哈希但回执无法核实时，可用「重新查询」检查原交易，不会重新发送。待确认交易在请求钱包签名前保存公开的账户、方向和金额，获得交易哈希后更新进度。离开或刷新后连接原钱包即可核验；哈希未取得时可从钱包补填。交易被替换、钱包断连、状态未知或离开页面后请先查钱包或 Etherscan，避免重复提交。
 
 ### 主网合约核对
 

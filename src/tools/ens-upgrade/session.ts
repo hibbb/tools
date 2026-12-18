@@ -1,0 +1,158 @@
+import { getAddress, zeroAddress, type Address } from 'viem'
+import { transactionStore, validTransactionHash } from '../../chain/transactionSession'
+import {
+  contracts,
+  identity,
+  migration,
+  prepareResolver,
+  exportRecords,
+  importRecords,
+  type RecordEntry,
+} from './contracts'
+import { ethDestination } from './records'
+import type { ReceiptPlan } from './inspect'
+
+function addr(value: unknown): Address {
+  if (typeof value !== 'string' || !/^0x[0-9a-f]{40}$/i.test(value)) throw Error()
+  return getAddress(value)
+}
+function obj(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error()
+  return value as Record<string, unknown>
+}
+export function encodePlan(p: ReceiptPlan) {
+  return {
+    name: p.name.name,
+    owner: p.owner,
+    manager: p.manager,
+    wrapped: p.wrapped,
+    delegate: p.delegate,
+    reservedExpiry: p.reservedExpiry.toString(),
+    destination: p.destination,
+    oldDestination: p.oldDestination,
+    primary: p.primary,
+    nextResolver: p.nextResolver,
+    action: p.action,
+    records: exportRecords(p.records),
+    prepared: p.prepared,
+  }
+}
+export function decodePlan(value: unknown): ReceiptPlan {
+  const v = obj(value)
+  if (
+    typeof v.name !== 'string' ||
+    typeof v.records !== 'string' ||
+    typeof v.wrapped !== 'boolean' ||
+    typeof v.reservedExpiry !== 'string' ||
+    !/^\d{1,20}$/.test(v.reservedExpiry) ||
+    BigInt(v.reservedExpiry) >= 2n ** 64n ||
+    (v.action !== 'prepare' && v.action !== 'migrate') ||
+    (v.delegate !== undefined && v.delegate !== contracts.metamask) ||
+    (v.primary !== undefined && typeof v.primary !== 'boolean') ||
+    (v.prepared !== undefined && !validTransactionHash(v.prepared))
+  )
+    throw Error()
+  const name = identity(v.name),
+    owner = addr(v.owner),
+    manager = addr(v.manager),
+    nextResolver = addr(v.nextResolver),
+    destination = addr(v.destination),
+    oldDestination = addr(v.oldDestination),
+    records = importRecords(v.records)
+  if (
+    owner === zeroAddress ||
+    destination !== ethDestination(records) ||
+    records.length > 0 !== (nextResolver !== zeroAddress) ||
+    (v.action === 'prepare' && (!records.length || v.prepared !== undefined)) ||
+    (v.action === 'migrate' && records.length > 0 && !validTransactionHash(v.prepared))
+  )
+    throw Error()
+  // Reconstruct the only supported transaction from verified-shape public inputs.
+  const tx =
+    v.action === 'prepare'
+      ? prepareResolver(name, owner, records).tx
+      : migration(name, owner, v.wrapped, nextResolver)
+  return {
+    name,
+    owner,
+    manager,
+    wrapped: v.wrapped,
+    delegate: v.delegate as ReceiptPlan['delegate'],
+    reservedExpiry: BigInt(v.reservedExpiry),
+    destination,
+    oldDestination,
+    primary: v.primary,
+    nextResolver,
+    action: v.action,
+    records,
+    prepared: v.prepared as ReceiptPlan['prepared'],
+    tx,
+  }
+}
+export const ensSessions = transactionStore('ens-upgrade', encodePlan, decodePlan)
+
+const draftKey = 'tools:ens-upgrade:draft:v1'
+const lifetime = 7 * 24 * 60 * 60 * 1000
+export type Draft = {
+  input: string
+  mode: 'discard' | 'preserve'
+  entries: RecordEntry[]
+  proof: string
+}
+export function loadDraft(): Draft | undefined {
+  try {
+    const raw = localStorage.getItem(draftKey)
+    if (!raw || raw.length > 100000) return
+    const v = obj(JSON.parse(raw))
+    if (
+      typeof v.updatedAt !== 'number' ||
+      Date.now() - v.updatedAt > lifetime ||
+      typeof v.input !== 'string' ||
+      (v.mode !== 'discard' && v.mode !== 'preserve') ||
+      typeof v.entries !== 'string' ||
+      typeof v.proof !== 'string' ||
+      (v.proof !== '' && !validTransactionHash(v.proof))
+    )
+      return
+    return {
+      input: identity(v.input).name,
+      mode: v.mode,
+      entries: importRecords(v.entries),
+      proof: v.proof,
+    }
+  } catch {
+    return undefined
+  }
+}
+export function saveDraft(draft: Draft) {
+  try {
+    if (!draft.input.trim()) {
+      localStorage.removeItem(draftKey)
+      return
+    }
+    const input = identity(draft.input).name
+    if (draft.proof && !validTransactionHash(draft.proof)) {
+      clearDraft()
+      return
+    }
+    localStorage.setItem(
+      draftKey,
+      JSON.stringify({
+        ...draft,
+        input,
+        entries: exportRecords(draft.entries),
+        updatedAt: Date.now(),
+      }),
+    )
+  } catch {
+    // An invalid or incomplete current draft must not restore an older name/record list.
+    clearDraft()
+  }
+}
+export function clearDraft() {
+  try {
+    localStorage.removeItem(draftKey)
+  } catch {
+    /* storage unavailable */
+  }
+}

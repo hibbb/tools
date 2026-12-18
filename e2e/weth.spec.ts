@@ -264,7 +264,7 @@ test('过期预览不可发送', async ({ page }) => {
   await page.clock.install()
   await setup(page)
   await prepare(page)
-  await page.clock.fastForward(61000)
+  await page.clock.fastForward(301000)
   await button(page, '确认并在钱包中签名').click()
   await expect(page.getByRole('alert')).toContainText('已过期')
   expect(await page.evaluate(() => window.fake.sent.length)).toBe(0)
@@ -457,4 +457,27 @@ test('等待钱包确认期间取消离开仍可跟踪原交易', async ({ page 
   await page.evaluate(() => window.dispatchEvent(new Event('finishPrompt')))
   await expect(page.getByText(/交易已上链/)).toBeVisible()
   expect(await page.evaluate(() => window.fake.sent)).toHaveLength(1)
+})
+
+test('等待钱包期间切换工具，返回后恢复哈希并核验而不重发', async ({ page }) => {
+  await setup(page, 'prompt')
+  await prepare(page)
+  await button(page, '确认并在钱包中签名').click()
+  await expect(button(page, '等待钱包确认')).toBeVisible()
+  await Promise.all([
+    page.waitForEvent('dialog').then((d) => d.accept()),
+    page.getByRole('link', { name: '时间戳转换' }).click(),
+  ])
+  await expect(page).toHaveURL(/#\/timestamp$/)
+  await page.getByRole('link', { name: 'ETH 包装与解包' }).click()
+  await expect(page.getByText('已恢复本地交易进度，请连接原账户。')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('finishPrompt')))
+  const hash = '0x' + 'ab'.repeat(32)
+  const link = page.getByRole('link', { name: '在 Etherscan 查看交易 ' + hash })
+  await expect(link).toHaveAttribute('href', 'https://etherscan.io/tx/' + hash)
+  await expect(link).toHaveText('0xabababab…abababab')
+  await connectDefault(page)
+  await button(page, '重新查询').click()
+  await expect(page.getByText(/交易已上链/)).toBeVisible()
+  expect(await page.evaluate(() => window.fake.sent.length)).toBe(1)
 })

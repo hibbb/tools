@@ -1,0 +1,119 @@
+import { test, expect, vi } from 'vitest'
+import {
+  decodeFunctionData,
+  encodeAbiParameters,
+  keccak256,
+  padHex,
+  stringToHex,
+  toEventSelector,
+  toHex,
+  zeroAddress,
+} from 'viem'
+import {
+  canonicalRecords,
+  exportRecords,
+  importRecords,
+  identity,
+  contracts as c,
+  prepareResolver,
+  abi,
+  type RecordEntry,
+} from './contracts'
+import { discoverSelectors, readEntry, ethDestination, defaultCoin } from './records'
+import type { Snapshot } from './node'
+
+const name = identity('example.eth'),
+  owner = '0x0000000000000000000000000000000000000011'
+const rows: RecordEntry[] = [
+  { kind: 'address', coin: 60n, value: owner },
+  { kind: 'address', coin: defaultCoin, value: '0x0000000000000000000000000000000000000022' },
+  { kind: 'address', coin: 501n, value: padHex('0xab') },
+  { kind: 'text', key: 'custom.键', value: ' 原始文字 🌏 ' },
+  { kind: 'contenthash', value: ('0xe30101701220' + 'ab'.repeat(32)) as `0x${string}` },
+]
+test('记录清单保持原始字节和 Unicode，顺序确定，拒绝精度损失及重复键', () => {
+  const canonical = canonicalRecords(rows)
+  expect(importRecords(exportRecords(rows))).toEqual(canonical)
+  expect(prepareResolver(name, owner, rows)).toEqual(
+    prepareResolver(name, owner, rows.slice().reverse()),
+  )
+  expect(() =>
+    importRecords('[{"kind":"address","coin":9007199254740993,"value":"0xab"}]'),
+  ).toThrow(/coin type/)
+  expect(() => canonicalRecords([...rows, rows[0]!])).toThrow(/重复/)
+  expect(() => canonicalRecords([{ kind: 'address', coin: 501n, value: '0x12' }])).toThrow(/Solana/)
+  expect(() => canonicalRecords([{ kind: 'address', coin: 0n, value: owner }])).toThrow(/Bitcoin/)
+  expect(ethDestination([{ kind: 'address', coin: defaultCoin, value: owner }])).toBe(owner)
+  expect(
+    ethDestination([
+      { kind: 'address', coin: 60n, value: zeroAddress },
+      { kind: 'address', coin: defaultCoin, value: owner },
+    ]),
+  ).toBe(zeroAddress)
+  const outer = decodeFunctionData({ abi, data: prepareResolver(name, owner, rows).tx.data })
+  expect(outer.functionName).toBe('deployProxy')
+  if (outer.functionName === 'deployProxy') {
+    const init = decodeFunctionData({ abi, data: outer.args[2] })
+    if (init.functionName !== 'initialize') throw Error()
+    expect(init.args[1].map((data) => decodeFunctionData({ abi, data }).functionName)).toEqual([
+      'setAddress',
+      'setAddress',
+      'setAddress',
+      'setContenthash',
+      'setText',
+    ])
+  }
+})
+test('显式 EVM 地址缺失时不重复复制默认回退地址', async () => {
+  const rpc = vi.fn()
+  const client = { readContract: vi.fn().mockResolvedValue(false) }
+  const s = { rpc, client, call: () => ({}) } as unknown as Snapshot
+  await expect(
+    readEntry(s, name, c.public3, { kind: 'address', coin: 60n }),
+  ).resolves.toBeUndefined()
+  expect(rpc).not.toHaveBeenCalled()
+})
+test('文本值 0x 与空字节有不同语义，迁移时保留原文', async () => {
+  const rpc = vi.fn().mockResolvedValue(encodeAbiParameters([{ type: 'string' }], ['0x']))
+  const s = { rpc, block: { tag: '0x1' } } as unknown as Snapshot
+  const selector = { kind: 'text', key: 'custom' } as const
+  await expect(readEntry(s, name, c.public2, selector)).resolves.toEqual({
+    ...selector,
+    value: '0x',
+  })
+})
+test('从旧、新 TextChanged 发现键并处理 VersionChanged 清空', async () => {
+  const event = (signature: string, data: `0x${string}`, i: number, key?: string) => ({
+    address: c.public2,
+    topics: [toEventSelector(signature), name.node, ...(key ? [keccak256(stringToHex(key))] : [])],
+    data,
+    blockNumber: toHex(26653800),
+    logIndex: toHex(i),
+    transactionHash: padHex('0xab'),
+    removed: false,
+  })
+  const logs = [
+    event(
+      'TextChanged(bytes32,string,string)',
+      encodeAbiParameters([{ type: 'string' }], ['deleted']),
+      0,
+      'deleted',
+    ),
+    event('VersionChanged(bytes32,uint64)', encodeAbiParameters([{ type: 'uint64' }], [1n]), 1),
+    event(
+      'TextChanged(bytes32,string,string,string)',
+      encodeAbiParameters([{ type: 'string' }, { type: 'string' }], ['arbitrary', 'value']),
+      2,
+      'arbitrary',
+    ),
+  ]
+  const s = {
+    block: { tag: toHex(26653807), number: 26653807n },
+    client: { readContract: vi.fn().mockResolvedValue(1n) },
+    call: () => ({}),
+  } as unknown as Snapshot
+  expect(await discoverSelectors(s, name, c.public2, async () => logs)).toEqual({
+    selectors: [{ kind: 'text', key: 'arbitrary' }],
+    unsupported: [],
+  })
+})
