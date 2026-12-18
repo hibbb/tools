@@ -22,7 +22,7 @@
   overflow-wrap: anywhere;
 }
 .box textarea[readonly] {
-  background: #fafafa;
+  background: var(--surface-muted);
 }
 .options,
 .hint,
@@ -39,7 +39,7 @@
   flex-wrap: wrap;
 }
 .options input {
-  accent-color: black;
+  accent-color: var(--accent-ink);
   width: 15px;
   height: 15px;
   margin: 0;

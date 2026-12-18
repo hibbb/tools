@@ -46,7 +46,7 @@
   padding: 6px 0;
 }
 .recordRow + .recordRow {
-  border-top: 1px solid #f0f0f0;
+  border-top: 1px solid var(--line);
 }
 .recordOriginal {
   grid-column: 2 / -1;

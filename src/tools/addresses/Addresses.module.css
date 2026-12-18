@@ -19,6 +19,18 @@
   letter-spacing: 0.04em;
 }
 .compare mark {
-  background: #222;
-  color: white;
+  background: var(--text);
+  color: var(--surface);
+  font-weight: 500;
+  border-bottom: 2px solid var(--text);
+}
+
+@media (max-width: 580px) {
+  .compare {
+    white-space: normal;
+    word-break: break-all;
+  }
+  .compare > div + div {
+    margin-top: 8px;
+  }
 }

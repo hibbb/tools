@@ -31,7 +31,9 @@ function lookup(input: string, name: string, update: (v: string) => void) {
         </label>
         <Notice message={error} />
         {data && (
-          <p>{data.verified ? '与 EIP-55 校验格式一致' : '地址格式有效，已生成 EIP-55 大小写'}</p>
+          <p className="status-text" data-tone={data.verified ? 'success' : undefined}>
+            {data.verified ? '与 EIP-55 校验格式一致' : '地址格式有效，已生成 EIP-55 大小写'}
+          </p>
         )}
       </>
     ),
@@ -54,7 +56,13 @@ function Single() {
         <section>
           <h2>地址二维码</h2>
           <div className={styles.qr}>
-            <QRCodeSVG size={156} value={data.checksum} marginSize={4} title="EIP-55 地址二维码" />
+            <QRCodeSVG
+              size={156}
+              fgColor="#483c32"
+              value={data.checksum}
+              marginSize={4}
+              title="EIP-55 地址二维码"
+            />
             <div>
               <p>仅包含校验和地址，不含链 ID 或金额。扫码后请核对完整地址。</p>
               <code>{data.checksum}</code>
@@ -81,8 +89,10 @@ function Compare() {
       </section>
       {left && right && (
         <section>
-          <h2>{differences ? '地址不同 · ' + differences + ' 处差异' : '地址相同'}</h2>
-          {differences > 0 && <p>按小写比较，反色标出不同字符。</p>}
+          <h2 className="status-text" data-tone={differences ? 'danger' : 'success'}>
+            {differences ? '地址不同 · ' + differences + ' 处差异' : '地址相同'}
+          </h2>
+          {differences > 0 && <p>按小写比较，反色及下划线标出不同字符。</p>}
           <div className={styles.compare}>
             {[left, right].map((v, j) => (
               <div key={j}>
@@ -137,7 +147,7 @@ function Batch() {
             <h2>有效地址 · {data.count}</h2>
             {data.result && <CopyButton label="复制全部地址" value={data.result} />}
           </div>
-          <p>
+          <p className="status-text" data-tone={data.invalid ? 'warning' : undefined}>
             重复 {data.duplicates} 条 · 校验失败 {data.invalid} 条
           </p>
           <textarea

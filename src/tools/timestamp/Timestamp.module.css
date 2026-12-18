@@ -4,7 +4,7 @@
   justify-content: space-between;
   gap: 8px;
   border-radius: 9px;
-  background: #f5f5f5;
+  background: var(--accent-soft);
   padding: 14px 16px;
 }
 .caption,
@@ -21,7 +21,7 @@
 }
 .date b,
 .local strong {
-  font: 600 17px/1.45 var(--mono);
+  font: 500 17px/1.45 var(--mono);
   white-space: nowrap;
 }
 .date b {
@@ -33,8 +33,8 @@
   display: inline-block;
   padding: 1px 6px;
   border-radius: 4px;
-  background: #252525;
-  color: white;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
   font-size: 11px;
   white-space: nowrap;
   vertical-align: 2px;
@@ -57,7 +57,7 @@
   padding: 0;
   gap: 4px;
   line-height: 1.8;
-  font-weight: 550;
+  font-weight: 600;
   text-align: left;
 }
 .city:hover {
@@ -66,7 +66,7 @@
 .city svg {
   width: 13px;
   height: 13px;
-  color: #777;
+  color: var(--muted);
 }
 .offset {
   font: 13px var(--mono);
@@ -126,6 +126,6 @@
   }
 }
 .clarify button[aria-pressed='true'] {
-  background: #222;
-  color: white;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }

@@ -74,15 +74,21 @@ export function CopyButton({
       <button
         type="button"
         className={compact ? 'icon' : 'quiet'}
+        data-tone={message === '已复制' ? 'success' : undefined}
         disabled={writing}
         title={label}
         aria-label={label}
         onClick={copy}
       >
         {message === '已复制' ? <Check /> : <Copy />}
-        {!compact && label}
+        {!compact && (message === '已复制' ? message : label)}
       </button>
-      <span role="status">{message}</span>
+      <span
+        role="status"
+        data-tone={message === '已复制' ? 'success' : message ? 'danger' : undefined}
+      >
+        {compact && message && message !== '已复制' ? '复制失败' : message}
+      </span>
     </span>
   )
 }

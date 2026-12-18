@@ -20,11 +20,11 @@ function Token({ name }: { name: string }) {
           cy="16"
           r="15"
           stroke="currentColor"
-          fill={name === 'ETH' ? '#191919' : 'white'}
+          fill={name === 'ETH' ? 'var(--text)' : 'var(--surface)'}
         />
-        <g fill={name === 'ETH' ? 'white' : '#191919'}>
+        <g fill={name === 'ETH' ? 'var(--surface)' : 'var(--text)'}>
           <path d="M16 4 9 16l7 4 7-4Z M9 17.5l7 10 7-10-7 4Z" />
-          <path d="M16 4v16l7-4Zm0 17.5v6l7-10Z" fill="#999" />
+          <path d="M16 4v16l7-4Zm0 17.5v6l7-10Z" fill="var(--control-line)" />
         </g>
       </svg>
       {name}
@@ -252,10 +252,22 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
         </p>
         {(invalid || error) && <div role="alert">{invalid || error}</div>}
         {uncertain && (
-          <div role="alert">无法确认交易是否已发送。请先检查钱包与链上记录，切勿重复提交。</div>
+          <div role="alert" data-tone="warning">
+            无法确认交易是否已发送。请先检查钱包与链上记录，切勿重复提交。
+          </div>
         )}
         {tracking && (
-          <div className={css.receipt} role="status">
+          <div
+            className={css.receipt}
+            role="status"
+            data-tone={
+              tracking.status === 'success'
+                ? 'success'
+                : tracking.status === 'failed'
+                  ? 'danger'
+                  : 'warning'
+            }
+          >
             {tracking.status === 'success' && <Check />}{' '}
             {tracking.status === 'pending' && !tracking.session.hash
               ? '等待钱包确认。'
@@ -305,7 +317,12 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
                     重新查询
                   </button>
                 )}
-                <button className="quiet" disabled={!!activity} onClick={discardProgress}>
+                <button
+                  className="quiet"
+                  data-tone="danger"
+                  disabled={!!activity}
+                  onClick={discardProgress}
+                >
                   清除本地进度
                 </button>
               </>
@@ -324,6 +341,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
             ) : (
               <button
                 className="primary"
+                data-tone={review ? 'warning' : undefined}
                 onClick={submit}
                 disabled={locked || (!!connection && !amount)}
               >

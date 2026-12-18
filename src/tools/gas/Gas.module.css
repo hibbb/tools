@@ -6,13 +6,13 @@
   margin: 6px 0 10px;
 }
 .chart div {
-  background: #aaa;
+  background: var(--control-line);
   border-radius: 4px 4px 0 0;
   flex: 1;
 }
 .chart div:last-child,
 .chart div:hover {
-  background: #222;
+  background: var(--accent-ink);
 }
 .fee {
   display: grid;

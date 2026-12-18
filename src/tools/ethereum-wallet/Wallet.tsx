@@ -104,6 +104,7 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
       <div className={css.reveal}>
         <button
           className="quiet"
+          data-tone={active ? undefined : 'warning'}
           onClick={() =>
             active ? hide() : submit({ type: 'reveal', field, index: current.index })
           }
@@ -223,13 +224,19 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
           )}
           {(validation.error || error) && <div role="alert">{validation.error || error}</div>}
           <div className={css.buttons}>
-            <button className="primary" disabled={!params} onClick={generate}>
+            <button
+              className="primary"
+              data-tone={batch && !canDerive ? 'warning' : undefined}
+              disabled={!params}
+              onClick={generate}
+            >
               {canDerive ? <RotateCw /> : <Dices />}
               {busy ? '计算中…' : canDerive ? '重新派生' : batch ? '重新生成' : '生成测试钱包'}
             </button>
             {batch && (
               <button
                 className="quiet"
+                data-tone="danger"
                 onClick={() => {
                   if (confirm('清空后无法恢复当前钱包，确定清空吗？')) {
                     clear()

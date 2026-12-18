@@ -177,7 +177,13 @@ export default function Merkle() {
             <Notice message={check.error} />
             {check.value && (
               <>
-                <h2 role="status">{check.value.ok ? '验证通过' : '验证失败，根哈希不一致'}</h2>
+                <h2
+                  role="status"
+                  className="status-text"
+                  data-tone={check.value.ok ? 'success' : 'danger'}
+                >
+                  {check.value.ok ? '验证通过' : '验证失败，根哈希不一致'}
+                </h2>
                 <Result label="计算得到的 Root" value={check.value.calculated} />
               </>
             )}

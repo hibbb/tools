@@ -58,6 +58,7 @@ export function AddressChanges({ plan }: { plan: Plan }) {
       return (
         <Result
           key={String(coin)}
+          tone="warning"
           label={recordLabel({ kind: 'address', coin })}
           display={
             <>
@@ -179,6 +180,7 @@ export function RecordEditor({
               )}
               <button
                 className="quiet"
+                data-tone="danger"
                 disabled={disabled}
                 onClick={() => onChange(records.filter((_, index) => i !== index))}
               >
@@ -186,7 +188,7 @@ export function RecordEditor({
               </button>
               {before && before.value !== r.value && (
                 <div className={styles.recordOriginal}>
-                  <Result label="原始值" value={display(before)} />
+                  <Result label="原始值" tone="warning" value={display(before)} />
                 </div>
               )}
             </div>
@@ -196,7 +198,12 @@ export function RecordEditor({
       {original
         .filter((r) => !records.some((row) => recordKey(row) === recordKey(r)))
         .map((r) => (
-          <Result key={recordKey(r)} label={'将移除 · ' + recordLabel(r)} value={display(r)} />
+          <Result
+            key={recordKey(r)}
+            label={'将移除 · ' + recordLabel(r)}
+            tone="danger"
+            value={display(r)}
+          />
         ))}
       {!disabled && (
         <>

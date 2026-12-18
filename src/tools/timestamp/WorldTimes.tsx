@@ -56,7 +56,11 @@ export function Clarify({
   return (
     <div className={styles.clarify}>
       <Notice message={event.error} />
-      {event.warning && <p role="status">{event.warning}</p>}
+      {event.warning && (
+        <p role="status" className="status-text" data-tone="warning">
+          {event.warning}
+        </p>
+      )}
       {choices.map((z) => (
         <button key={z.id} onClick={() => choose(z)}>
           {event.alternative ? '改用' + zoneLabel(z) : z.code + ' · UTC' + offsetText(z.standard)}

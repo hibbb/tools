@@ -88,6 +88,7 @@ function Details({ review }: { review: Review }) {
       <div className={styles.compact}>
         <Result label="迁移后所有者" value={plan.owner} />
         <Result
+          tone={plan.destination !== plan.oldDestination ? 'warning' : undefined}
           label="迁移后 ETH 地址"
           display={addressSummary(plan.records, 60n)}
           value={plan.destination === zeroAddress ? undefined : plan.destination}
@@ -107,15 +108,19 @@ function Details({ review }: { review: Review }) {
         <Result label="最高网络费" display={formatEther(gas * fee) + ' ETH'} />
       </div>
       {separateManager(plan) && (
-        <p>
+        <p className="status-note" data-tone="warning">
           原管理者权限将移除。
           {plan.destination === plan.manager ? 'ETH 收款地址仍属于原管理者，请核对。' : ''}
         </p>
       )}
-      {plan.delegate && <p>已核验 MetaMask EIP-7702 委托。若钱包要求授权新的委托，请取消。</p>}
+      {plan.delegate && (
+        <p className="status-text" data-tone="warning">
+          已核验 MetaMask EIP-7702 委托。若钱包要求授权新的委托，请取消。
+        </p>
+      )}
       {plan.primary && <p>该名称是收款地址的主名称，迁移后将复核。</p>}
       {plan.primary === undefined && <p>正向 ETH 地址已核对，反向主名称暂未核实。</p>}
-      <p>
+      <p className="status-note" data-tone="warning">
         {preparing
           ? '本笔仅部署解析器，部署成功后再迁移。'
           : '迁移不可逆，原 V1 代币进入 Graveyard。'}
@@ -141,10 +146,17 @@ function NameSummary({ info }: { info: NameInfo }) {
         <h2>
           <bdi>{info.name.name}</bdi>
         </h2>
-        <span className={css.chip}>
+        <span
+          className="status-text"
+          data-tone={info.status === 'v2' ? 'success' : v1 ? 'warning' : undefined}
+        >
           {v1 ? 'V1 待迁移' : info.status === 'v2' ? 'V2 已注册' : '无可迁移保留位'}
         </span>
-        {v1 && <span className={css.chip}>{packaging(info)}</span>}
+        {v1 && (
+          <span className="status-text" data-tone={(info.fuses & 1) !== 0 ? 'warning' : undefined}>
+            {packaging(info)}
+          </span>
+        )}
       </div>
       <div className={styles.compact}>
         <AddressResult label="所有者" address={info.owner} />
@@ -170,8 +182,14 @@ function NameSummary({ info }: { info: NameInfo }) {
         {v1 && <Result label="迁移后到期（本地）" display={date(info.reservedExpiry)} />}
         <AddressResult label="解析器" address={info.resolver} />
       </div>
-      {different && <p>迁移后原管理者的权限会被移除。</p>}
-      {v1 && (info.fuses & 1) !== 0 && <Notice message="此名称已锁定，请使用 ENS App 迁移。" />}
+      {different && (
+        <p className="status-text" data-tone="warning">
+          迁移后原管理者的权限会被移除。
+        </p>
+      )}
+      {v1 && (info.fuses & 1) !== 0 && (
+        <Notice tone="warning" message="此名称已锁定，请使用 ENS App 迁移。" />
+      )}
     </>
   )
 }
@@ -683,7 +701,10 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                     />
                   )}
                   {mode === 'discard' ? (
-                    <p>
+                    <p
+                      className={info.resolver !== zeroAddress ? 'status-note' : undefined}
+                      data-tone={info.resolver !== zeroAddress ? 'warning' : undefined}
+                    >
                       {info.resolver === zeroAddress
                         ? '未设置直接解析器，迁移只需一笔交易。请确认无父级或链下解析依赖。'
                         : '迁移只需一笔交易，原解析记录及相关服务可能失效。'}
@@ -692,7 +713,10 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                         : ''}
                     </p>
                   ) : !supportedResolver(info.resolver) ? (
-                    <Notice message="原解析器暂不支持自动复制，请选择放弃解析或使用 ENS App。" />
+                    <Notice
+                      tone="warning"
+                      message="原解析器暂不支持自动复制，请选择放弃解析或使用 ENS App。"
+                    />
                   ) : (
                     <>
                       <div className={styles.inline}>
@@ -714,7 +738,10 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                       </div>
                       <Notice message={info.failed.join('，')} />
                       {!!info.unsupported.length && (
-                        <Notice message={'暂不能自动复制：' + info.unsupported.join('，')} />
+                        <Notice
+                          tone="warning"
+                          message={'暂不能自动复制：' + info.unsupported.join('，')}
+                        />
                       )}
 
                       <p>
@@ -724,7 +751,10 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                       </p>
                       {!info.complete &&
                         entries.some((r) => r.kind === 'address' && r.coin === defaultCoin) && (
-                          <Notice message="存在默认 EVM 地址。遗漏或移除其他链的独立地址可能改变收款人。" />
+                          <Notice
+                            tone="warning"
+                            message="存在默认 EVM 地址。遗漏或移除其他链的独立地址可能改变收款人。"
+                          />
                         )}
                       <RecordEditor
                         records={entries}
@@ -828,7 +858,12 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                       : '已核对持有人、新解析器记录和接收方，确认无依赖子名称，了解升级不可逆。'}
                 </label>
                 <div className={css.bar}>
-                  <button className="primary" disabled={!ready || disabled} onClick={send}>
+                  <button
+                    className="primary"
+                    data-tone={review.plan.action === 'migrate' ? 'danger' : 'warning'}
+                    disabled={!ready || disabled}
+                    onClick={send}
+                  >
                     {review.plan.action === 'prepare' ? '确认准备解析器' : '确认升级'}
                   </button>
                   <button className="quiet" onClick={() => clear()}>
@@ -840,7 +875,16 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
           )}
           {tracking && (
             <section>
-              <h2>
+              <h2
+                className="status-text"
+                data-tone={
+                  tracking.status === 'failed'
+                    ? 'danger'
+                    : done && !prepared
+                      ? 'success'
+                      : 'warning'
+                }
+              >
                 {tracking.status === 'waiting'
                   ? tracking.session.hash
                     ? '等待链上核验'
@@ -884,7 +928,12 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                 </>
               )}
               {prepared && (
-                <button className="quiet" disabled={!!busy} onClick={discardProgress}>
+                <button
+                  className="quiet"
+                  data-tone="danger"
+                  disabled={!!busy}
+                  onClick={discardProgress}
+                >
                   清除本地恢复进度
                 </button>
               )}
@@ -905,9 +954,14 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
               {(tracking.status === 'paused' || included) && (
                 <>
                   {included ? (
-                    <p>迁移结果已核验，尚未取得主网最终确认。请稍后重新核验，勿重复发送。</p>
+                    <p className="status-note" data-tone="warning">
+                      迁移结果已核验，尚未取得主网最终确认。请稍后重新核验，勿重复发送。
+                    </p>
                   ) : (
-                    <Notice message={tracking.note || '请核对钱包交易记录，确认前请勿重复发送。'} />
+                    <Notice
+                      tone="warning"
+                      message={tracking.note || '请核对钱包交易记录，确认前请勿重复发送。'}
+                    />
                   )}
                   <label>
                     {tracking.session.hash ? '替换交易哈希（如有）' : '钱包中的交易哈希'}
@@ -931,7 +985,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                     >
                       重新核验
                     </button>
-                    <button className="quiet" onClick={discardProgress}>
+                    <button className="quiet" data-tone="danger" onClick={discardProgress}>
                       清除本地进度
                     </button>
                   </div>

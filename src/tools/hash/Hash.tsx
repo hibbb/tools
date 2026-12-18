@@ -140,7 +140,11 @@ export default function Hash() {
             />
           </label>
           {expected.trim() && values && (
-            <p role="status">
+            <p
+              role="status"
+              className="status-text"
+              data-tone={match === -1 ? 'danger' : 'success'}
+            >
               {!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(check)
                 ? '请输入 40 或 64 位十六进制摘要。'
                 : match === -1

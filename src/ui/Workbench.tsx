@@ -32,13 +32,15 @@ export function Result({
   label,
   value,
   display,
+  tone,
 }: {
   label: string
   value?: string
   display?: ReactNode
+  tone?: 'warning' | 'danger' | 'success'
 }) {
   return (
-    <div className={css.result}>
+    <div className={css.result} data-tone={tone}>
       <span>{label}</span>
       <code>{display ?? value ?? '—'}</code>
       {value !== undefined && <CopyButton compact label={'复制' + label} value={value} />}
@@ -46,7 +48,17 @@ export function Result({
   )
 }
 
-export function Notice({ message }: { message?: string }) {
-  return message ? <div role="alert">{message}</div> : null
+export function Notice({
+  message,
+  tone = 'danger',
+}: {
+  message?: string
+  tone?: 'warning' | 'danger'
+}) {
+  return message ? (
+    <div role="alert" data-tone={tone}>
+      {message}
+    </div>
+  ) : null
 }
 export { css }

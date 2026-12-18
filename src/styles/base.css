@@ -1,6 +1,63 @@
+@font-face {
+  font-family: 'Quicksand';
+  src: url('../assets/fonts/Quicksand-Light.ttf') format('truetype');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Quicksand';
+  src: url('../assets/fonts/Quicksand-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Quicksand';
+  src: url('../assets/fonts/Quicksand-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Quicksand';
+  src: url('../assets/fonts/Quicksand-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Quicksand';
+  src: url('../assets/fonts/Quicksand-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Mono';
+  src: url('../assets/fonts/DMMono-Light.ttf') format('truetype');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Mono';
+  src: url('../assets/fonts/DMMono-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Mono';
+  src: url('../assets/fonts/DMMono-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   font-family:
-    Inter,
+    Quicksand,
     -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
@@ -8,12 +65,25 @@
     'Microsoft Yahei',
     sans-serif;
   font-size: 14px;
-  color: #181818;
-  background: #fff;
+  color: var(--text);
+  background: var(--surface);
   line-height: 1.55;
-  --muted: #686868;
-  --line: #e4e4e4;
-  --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  /* Shades interpolated in sRGB between white and #483c32. */
+  --text: #483c32;
+  --surface: #ffffff;
+  --muted: #6d635b;
+  --surface-muted: #f4f3f3;
+  --surface-hover: #e9e8e6;
+  --line: #dad8d6;
+  --control-line: #918a84;
+  --accent: #635951;
+  --accent-hover: var(--text);
+  --accent-ink: var(--text);
+  --accent-soft: #e9e8e6;
+  --warning: #896000;
+  --danger: #b13227;
+  --success: var(--muted);
+  --mono: 'DM Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
   --sidebar: 232px;
   --space: clamp(28px, 4.4vw, 76px);
   -webkit-font-smoothing: antialiased;
@@ -40,13 +110,13 @@ textarea,
 input {
   font: inherit;
   color: inherit;
-  background: white;
+  background: var(--surface);
   min-width: 0;
 }
 select,
 textarea,
 .border {
-  border: 1px solid #dcdcdc;
+  border: 1px solid var(--control-line);
   border-radius: 8px;
 }
 button,
@@ -72,8 +142,8 @@ button {
 }
 button:hover:not(:disabled),
 nav a:hover {
-  background: #f1f1f1;
-  color: #111;
+  background: var(--surface-hover);
+  color: var(--text);
 }
 button:disabled {
   cursor: not-allowed;
@@ -87,7 +157,7 @@ button.icon {
 }
 button.quiet {
   font-size: 13px;
-  color: #525252;
+  color: var(--muted);
   padding: 6px 8px;
   gap: 6px;
 }
@@ -96,18 +166,19 @@ button.quiet svg {
   height: 15px;
 }
 button.primary {
-  background: #181818;
-  color: white;
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: 700;
   height: 42px;
   padding: 0 20px;
-  box-shadow: 0 2px 3px #0001;
+  box-shadow: 0 2px 3px rgb(72 60 50 / 7%);
 }
 button.primary:hover:not(:disabled) {
-  background: #343434;
-  color: white;
+  background: var(--accent-hover);
+  color: var(--surface);
 }
 :focus-visible {
-  outline: 2px solid #555;
+  outline: 2px solid var(--accent-ink);
   outline-offset: 3px;
 }
 fieldset {
@@ -128,7 +199,7 @@ p {
 h1 {
   font-size: 28px;
   letter-spacing: -0.7px;
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.4;
 }
 h2 {
@@ -138,11 +209,59 @@ h2 {
   align-items: center;
   gap: 9px;
 }
+a {
+  color: var(--accent-ink);
+  text-underline-offset: 3px;
+}
+a:hover {
+  color: var(--text);
+  text-decoration-thickness: 2px;
+}
+[data-tone='warning'] {
+  --tone: var(--warning);
+}
+[data-tone='danger'] {
+  --tone: var(--danger);
+}
+[data-tone='success'] {
+  --tone: var(--success);
+}
+.status-text {
+  color: var(--tone, var(--muted));
+  font-weight: 600;
+}
+.status-note,
 [role='alert'] {
+  color: var(--tone, var(--danger));
   font-size: 13px;
-  color: #202020;
-  font-weight: 550;
+  font-weight: 600;
+  line-height: 1.75;
   overflow-wrap: anywhere;
+}
+button.quiet[data-tone='danger'] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.quiet[data-tone] {
+  color: var(--text);
+}
+button.primary[data-tone='warning'] {
+  color: #51463c;
+  background: var(--surface-muted);
+  border: 1px solid var(--control-line);
+}
+button.primary[data-tone='warning']:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+button.primary[data-tone='danger'] {
+  color: var(--surface);
+  background: var(--text);
+  box-shadow:
+    inset 0 0 0 1px var(--surface),
+    0 0 0 1px var(--text);
+}
+button.primary[data-tone='danger']:hover:not(:disabled) {
+  background: #51463c;
 }
 [role='alert']::before {
   content: '⚠ ';
@@ -152,7 +271,7 @@ aside {
   position: fixed;
   inset: 0 auto 0 0;
   width: var(--sidebar);
-  background: #fafafa;
+  background: var(--surface-muted);
   border-right: 1px solid var(--line);
   padding: 31px 16px 24px;
   display: flex;
@@ -190,12 +309,12 @@ nav a + .nav-title {
 }
 .nav-title {
   font-size: 12px;
-  color: #787878;
+  color: var(--muted);
   padding: 0 13px;
   margin-bottom: 6px;
 }
 nav a {
-  color: #505050;
+  color: var(--text);
   text-decoration: none;
   padding: 10px 12px;
   line-height: 20px;
@@ -205,9 +324,9 @@ nav a {
   font-weight: 500;
 }
 nav a[aria-current] {
-  background: #eaeaea;
-  color: #111;
-  font-weight: 600;
+  background: var(--line);
+  color: var(--text);
+  font-weight: 700;
 }
 nav a svg.lucide {
   width: 18px;
@@ -244,13 +363,13 @@ dialog {
   width: min(460px, 94vw);
   border: 1px solid var(--line);
   border-radius: 14px;
-  box-shadow: 0 20px 80px #0002;
+  box-shadow: 0 20px 80px rgb(72 60 50 / 13%);
 }
 dialog p {
   margin-top: 14px;
 }
 dialog::backdrop {
-  background: #0004;
+  background: rgb(72 60 50 / 27%);
 }
 .row {
   display: flex;
@@ -286,20 +405,27 @@ dialog::backdrop {
   right: 12px;
 }
 .copy {
-  position: relative;
   display: inline-flex;
+  flex-direction: column;
+  align-items: center;
 }
-.copy [role='status']:not(:empty) {
-  position: absolute;
-  bottom: 100%;
-  right: 0;
-  white-space: nowrap;
-  padding: 6px 10px;
+.copy button[data-tone='success'] {
+  color: var(--success);
+}
+.copy [role='status'] {
+  color: var(--tone);
   font-size: 12px;
-  background: #222;
-  color: white;
-  border-radius: 6px;
-  z-index: 1;
+  text-align: center;
+  user-select: none;
+}
+.copy [role='status'][data-tone='success'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+.copy .icon + [role='status'][data-tone='danger'] {
+  width: 32px;
 }
 @media (max-width: 1060px) {
   :root {
@@ -341,7 +467,7 @@ dialog::backdrop {
     top: 0;
     width: 100%;
     padding: 13px var(--space);
-    background: white;
+    background: var(--surface);
     border: 0;
     border-bottom: 1px solid var(--line);
   }
