@@ -222,6 +222,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
   const [extraSelectors, setExtraSelectors] = useState<RecordSelector[]>([])
   const ready = accepted && (!needsConsent || removeManager)
   const [error, setError] = useState('')
+  const [previewFeedback, setPreviewFeedback] = useState(false)
   const [busy, setBusy] = useState('')
   const [tracking, setTracking] = useState<Pending | undefined>(() =>
     initial.session
@@ -254,6 +255,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
     setAccepted(false)
     setRemoveManager(false)
     setError(reason)
+    setPreviewFeedback(false)
   }
   const { wallet, connect, disconnect, connecting } = useWalletConnection((reason) => {
     const active = activeRun.current
@@ -396,6 +398,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
   async function run(
     label: string,
     action: (valid: () => boolean, signal: AbortSignal, markSigning: () => void) => Promise<void>,
+    atPreview = false,
   ) {
     if (disabled || activeRun.current) return
     const active = { controller: new AbortController(), signing: false }
@@ -403,6 +406,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
     const valid = () => !active.controller.signal.aborted
     setBusy(label)
     clear()
+    setPreviewFeedback(atPreview)
     if (!prepared) setTracking(undefined)
     setManualHash('')
     try {
@@ -460,7 +464,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
       }
       const result = await preview(wallet, input, proof, undefined, choice, signal)
       if (valid()) setReview(result)
-    })
+    }, true)
   }
   function send() {
     if (!review || !wallet || !ready) return
@@ -655,8 +659,8 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
             )}
             <Notice message={invalid} />
 
-            {(connecting || busy) && <p role="status">{connecting ? '正在连接钱包' : busy}…</p>}
-            <Notice message={error} />
+            {!previewFeedback && (connecting || busy) && <p role="status">{connecting ? '正在连接钱包' : busy}…</p>}
+            {!previewFeedback && <Notice message={error} />}
           </section>
           {info && (
             <>
@@ -827,6 +831,8 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                     {!wallet && <p>请连接名称所有者的钱包以预览交易。</p>}
                     {wallet && wallet.account !== info.owner && <p>当前钱包不是名称所有者。</p>}
                   </div>
+                  {previewFeedback && busy && <p role="status">{busy}…</p>}
+                  {previewFeedback && <Notice message={error} />}
                 </section>
               )}
             </>

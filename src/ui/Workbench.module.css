@@ -103,8 +103,8 @@
   white-space: nowrap;
 }
 .modes button[aria-pressed='true'] {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent-hover);
+  background: var(--surface);
+  box-shadow: 0 1px 4px rgb(72 60 50 / 15%);
   color: var(--accent-ink);
   font-weight: 600;
 }
