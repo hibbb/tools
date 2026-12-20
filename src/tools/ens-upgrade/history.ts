@@ -97,12 +97,66 @@ export async function childNodes(getLogs: GetLogs, name: Name, end: bigint, from
   return [...nodes]
 }
 
+type ApprovalState = Map<Address, { approved: boolean; updated: bigint }>
+export function graphState(
+  raw: unknown,
+  owner: Address,
+  anchor: { hash: string; number: bigint },
+): ApprovalState {
+  const data = raw as {
+    _meta?: {
+      hasIndexingErrors?: boolean
+      deployment?: string
+      block?: { number: number; hash: string }
+    }
+    operatorApprovals?: unknown[]
+  }
+  const meta = data?._meta,
+    rows = data?.operatorApprovals
+  check(
+    meta?.deployment === 'QmaQ5MLCKaKpLaJhjkjYf2XaepbhQTKqfCt5YsF6N5hnwo' &&
+      meta.hasIndexingErrors === false &&
+      meta.block?.hash === anchor.hash &&
+      meta.block.number === Number(anchor.number) &&
+      Array.isArray(rows) &&
+      rows.length < 1000,
+    'ENS Subgraph 版本、区块或授权列表不完整，请重新检查。',
+  )
+  const states: ApprovalState = new Map()
+  for (const item of rows) {
+    const row = item as {
+      contract: string
+      owner: { id: string }
+      operator: { id: string }
+      approved: boolean
+      updatedAtBlock: string
+    }
+    check(
+      row?.contract === c.v2 &&
+        row.owner?.id === owner.toLowerCase() &&
+        typeof row.operator?.id === 'string' &&
+        /^0x[0-9a-f]{40}$/.test(row.operator.id) &&
+        typeof row.approved === 'boolean' &&
+        typeof row.updatedAtBlock === 'string' &&
+        /^[1-9]\d{0,15}$/.test(row.updatedAtBlock),
+      'ENS Subgraph 授权内容异常。',
+    )
+    const operator = getAddress(row.operator.id),
+      updated = BigInt(row.updatedAtBlock)
+    check(
+      updated >= deploymentBlocks.v2 && updated <= anchor.number && !states.has(operator),
+      'ENS Subgraph 授权区块或操作员重复异常。',
+    )
+    states.set(operator, { approved: row.approved, updated })
+  }
+  return states
+}
+
 export async function tokenOperators(
   getLogs: GetLogs,
   owner: Address,
   end: bigint,
-  from?: bigint,
-  candidates?: Set<Address>,
+  states: ApprovalState,
 ) {
   const topics = [
     toEventSelector('ApprovalForAll(address,address,bool)'),
@@ -111,11 +165,11 @@ export async function tokenOperators(
   const filter = {
     address: c.v2,
     topics,
-    fromBlock: toHex(from ?? deploymentBlocks.v2),
+    fromBlock: toHex(end - 9n),
     toBlock: toHex(end),
   }
-  const active = new Set<Address>()
-  for (const log of filteredLogs(await getLogs(filter), filter)) {
+  const events = filteredLogs(await getLogs(filter), filter)
+  for (const log of events) {
     check(
       log.topics.length === 3 &&
         /^0x0{24}[0-9a-f]{40}$/i.test(log.topics[2]!) &&
@@ -123,9 +177,22 @@ export async function tokenOperators(
       '全局授权事件格式异常。',
     )
     const operator = getAddress('0x' + log.topics[2]!.slice(-40))
-    candidates?.add(operator)
-    if (BigInt(log.data)) active.add(operator)
-    else active.delete(operator)
+    states.set(operator, { approved: BigInt(log.data) === 1n, updated: BigInt(log.blockNumber) })
   }
-  return [...active].sort()
+  // The same grant must retain its identity as it moves from RPC into the index.
+  const candidates = [...states.keys()].sort()
+  const operators: Address[] = [],
+    grants: Hex[] = []
+  const ids = candidates.map((op) => {
+    const { approved, updated } = states.get(op)!
+    const id = keccak256(
+      concatHex([c.v2, owner, op, toHex(updated, { size: 32 }), approved ? '0x01' : '0x00']),
+    )
+    if (approved) {
+      operators.push(op)
+      grants.push(id)
+    }
+    return id
+  })
+  return { candidates, operators, grants, digest: keccak256(concatHex(ids)) }
 }

@@ -46,7 +46,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'none'; connect-src https://eth.blockscout.com https://api.routescan.io https://ethereum-rpc.publicnode.com; base-uri 'none'; frame-ancestors 'none'"
+          "value": "default-src 'none'; connect-src 'self' https://eth.drpc.org https://eth.blockscout.com https://api.routescan.io https://ethereum-rpc.publicnode.com; base-uri 'none'; frame-ancestors 'none'"
         }
       ]
     }

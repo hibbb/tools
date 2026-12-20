@@ -36,7 +36,16 @@ function fixture(walletFails = false) {
           this.onmessage?.({
             data: {
               result: [
-                { ...event('recent' in query ? '0x45' : '0x44'), address: query.filter.address },
+                {
+                  ...event(
+                    query.filter.address === contracts.v2
+                      ? '0x5b'
+                      : 'recent' in query
+                        ? '0x45'
+                        : '0x44',
+                  ),
+                  address: query.filter.address,
+                },
               ],
             },
           }),
@@ -146,7 +155,7 @@ test('V2 授权日志空响应需第二来源确认，冲突时禁止缓存', as
   const cache = newHistoryCache()
   rpc.mockResolvedValueOnce([])
   const query = preferredLogs(s, cache)
-  const f = { ...filter, address: contracts.v2, fromBlock: '0x45' as const }
+  const f = { ...filter, address: contracts.v2, fromBlock: '0x5b' as const }
   await expect(query(f)).rejects.toThrow(/来源不一致/)
   expect(cache.prefixes.size).toBe(0)
   rpc.mockResolvedValueOnce([])
@@ -159,4 +168,22 @@ test('V2 授权日志空响应需第二来源确认，冲突时禁止缓存', as
     },
   )
   await expect(query(f)).rejects.toThrow(/两个来源/)
+})
+
+test('近期钱包不可用时使用 dRPC 补足两路，哈希冲突禁止使用其他来源放行', async () => {
+  const { s, queries } = fixture(true)
+  const f = { ...filter, address: contracts.v2, fromBlock: '0x5b' as const }
+  expect(await preferredLogs(s)(f)).toHaveLength(1)
+  expect(queries[1]).toMatchObject({ drpc: true })
+  vi.stubGlobal(
+    'Worker',
+    class {
+      onmessage?: (e: { data: unknown }) => void
+      terminate() {}
+      postMessage() {
+        this.onmessage?.({ data: { conflict: true, error: '授权区块哈希不一致' } })
+      }
+    },
+  )
+  await expect(preferredLogs(s)(f)).rejects.toThrow(/哈希不一致/)
 })

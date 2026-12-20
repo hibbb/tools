@@ -14,6 +14,8 @@ import { blockOf, quantity } from '../../chain/read'
 import { transactionPreviewLifetime } from '../../chain/transactionTiming'
 import { check, contracts as c, prepareResolver, UpgradeError } from './contracts'
 import {
+  ApprovalRisk,
+  type Approvals,
   accountDelegate,
   checkApproval,
   inspect,
@@ -41,6 +43,15 @@ export type Review = {
   block: bigint
   historyCache: HistoryCache
 }
+function sameApprovals(a: Approvals, b: Approvals) {
+  return (
+    a.owner === b.owner &&
+    a.chainId === b.chainId &&
+    a.registry === b.registry &&
+    a.digest === b.digest
+  )
+}
+
 export function unchanged(a: Plan, b: Plan) {
   return (
     a.name.name === b.name.name &&
@@ -94,9 +105,15 @@ async function recheckSource(
     )
   await verifySourceRecords(s, current, plan.choice)
   if (s.block.number > checkedBlock) {
-    const getLogs = preferredLogs(s)
+    const getLogs = preferredLogs(s, newHistoryCache())
     const from = checkedBlock + 1n
-    await verifyV2Operators(s, plan.owner, getLogs, from)
+    const anchorBlock = blockOf(await s.rpc('eth_getBlockByNumber', [anchor.tag, false]))
+    check(
+      anchorBlock.number === checkedBlock && anchorBlock.hash === anchor.hash,
+      '授权核验区块已变化，请重新检查。',
+    )
+    const approvals = await verifyV2Operators(s, plan.owner, getLogs)
+    check(sameApprovals(plan.approvals, approvals), 'V2 全局授权已变化，请重新检查。')
     const children = await childNodes(getLogs, plan.name, s.block.number, from)
     check(!children.length, '子名称状态已变化，请重新预览。')
     if (plan.records.length) await s.verify('universal', 'factory', 'implementation')
@@ -157,11 +174,13 @@ export async function preview(
   const historyCache = previous?.historyCache ?? newHistoryCache()
   const { plan, s } = await inspect(w, input, proof, choice, historyCache, signal)
   const { rpc, block } = s
-  if (previous)
+  if (previous) {
+    check(sameApprovals(previous.plan.approvals, plan.approvals), 'V2 全局授权已变化，请重新检查。')
     check(
       unchanged(previous.plan, plan) && block.number >= previous.block,
       '名称状态或交易参数已变化，请重新检查。',
     )
+  }
   const [result, estimate, funds, price] = await Promise.all([
     rpc('eth_call', [{ ...plan.tx }, block.tag]),
     rpc('eth_estimateGas', [{ ...plan.tx }]),
@@ -206,7 +225,15 @@ export async function preview(
   return review
 }
 
-export function request(review: Review) {
+export function request(review: Review, consent?: Review) {
+  const { approvals, owner } = review.plan
+  check(
+    approvals.owner === owner &&
+      approvals.registry === c.v2 &&
+      approvals.chainId === 1 &&
+      (!approvals.operators.length || consent === review),
+    '请重新确认 V2 全局授权风险。',
+  )
   return {
     ...review.plan.tx,
     chainId: '0x1',
@@ -216,7 +243,13 @@ export function request(review: Review) {
   }
 }
 
-export async function confirm(p: Provider, hash: Hex, plan: ReceiptPlan, signal?: AbortSignal) {
+export async function confirm(
+  p: Provider,
+  hash: Hex,
+  plan: ReceiptPlan,
+  signal?: AbortSignal,
+  report?: (result: Approvals) => void,
+) {
   const receipt = await inclusion(p, hash, plan.tx, signal)
   if (!receipt) return 'pending'
   if (!receipt.success) return 'failed'
@@ -268,7 +301,15 @@ export async function confirm(p: Provider, hash: Hex, plan: ReceiptPlan, signal?
         same(old, c.grave),
       '已上链，名称归属或权限未能核实。',
     )
-    await verifyV2Operators(s, owner, preferredLogs(s))
+    const approvals = await verifyV2Operators(s, owner, preferredLogs(s))
+    if (approvals.grants.some((id) => !plan.grants?.includes(id))) {
+      await s.finish()
+      throw new ApprovalRisk(
+        '交易已上链，发现预览之外的 V2 全局授权，请核对或撤销后重新核验，勿重复发送。',
+        approvals,
+      )
+    }
+    report?.(approvals)
     if (separateManager(plan)) await checkFormerManager(s, plan, slot.tokenId)
     if (plan.records.length) {
       check(plan.prepared, '缺少解析器部署交易证明。')

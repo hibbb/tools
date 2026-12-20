@@ -113,3 +113,85 @@ test('代理仅将密钥发往固定的 Alchemy 上游，响应及错误不包�
     upstream.mockRestore()
   }
 })
+
+test('托管接口只允许主网 ETHRegistry 授权过滤和指定区块头', async () => {
+  const { approvalQuery } = await import('../../../api/ens-approvals')
+  const { contracts } = await import('./contracts')
+  const { toEventSelector } = await import('viem')
+  const f = {
+    address: contracts.v2,
+    topics: [toEventSelector('ApprovalForAll(address,address,bool)'), padHex(contract)],
+    fromBlock: toHex(26105621),
+    toBlock: toHex(26105630),
+  }
+  const logs = (patch: object) => envelope('eth_getLogs', [{ ...f, ...patch }])
+  expect(approvalQuery(logs({}))).toEqual(logs({}))
+  for (const changed of [
+    { address: contracts.registry },
+    { topics: [hash] },
+    { topics: [f.topics[0], null] },
+    { fromBlock: '0x1' },
+    { toBlock: toHex(26105631) },
+  ])
+    expect(approvalQuery(logs(changed))).toBeUndefined()
+  expect(approvalQuery(envelope('eth_getBlockByNumber', [f.fromBlock, false]))).toBeDefined()
+  expect(approvalQuery(envelope('eth_getBlockByNumber', ['latest', true]))).toBeUndefined()
+  expect(approvalQuery(envelope('eth_sendTransaction', [{}]))).toBeUndefined()
+})
+
+test('托管接口拒绝跨站请求，隐藏上游错误和密钥，响应仅保留核验字段', async () => {
+  const { default: handler } = await import('../../../api/ens-approvals')
+  const key = 'test-hosted-api-key'
+  vi.stubEnv('ENS_APPROVALS_ALCHEMY_KEY', key)
+  const upstream = vi.spyOn(globalThis, 'fetch')
+  const number = toHex(26669230)
+  const run = async (origin: string) => {
+    const req = {
+      method: 'POST',
+      headers: {
+        origin,
+        host: 'tools.example',
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json',
+        'content-length': '95',
+      },
+      body: envelope('eth_getBlockByNumber', [number, false]),
+    }
+    const res = { writeHead: vi.fn(), end: vi.fn() }
+    await handler(
+      req as unknown as IncomingMessage,
+      res as unknown as import('node:http').ServerResponse,
+    )
+    return [res.writeHead.mock.calls[0]?.[0], JSON.parse(res.end.mock.calls[0]?.[0])]
+  }
+  try {
+    expect(await run('https://other.example')).toEqual([403, null])
+    expect(upstream).not.toHaveBeenCalled()
+    upstream.mockResolvedValueOnce(
+      Response.json({ jsonrpc: '2.0', id: 1, error: { message: key } }),
+    )
+    expect(await run('https://tools.example')).toEqual([502, null])
+    const result = { hash, number, timestamp: '0x10' }
+    upstream.mockResolvedValueOnce(
+      Response.json({ jsonrpc: '2.0', id: 1, result: { ...result, transactions: ['0x1'] } }),
+    )
+    expect(await run('https://tools.example')).toEqual([200, { jsonrpc: '2.0', id: 1, result }])
+  } finally {
+    upstream.mockRestore()
+    vi.unstubAllEnvs()
+  }
+})
+
+test('Subgraph 仅接受固定格式地址与区块哈希，不转发自定义查询', async () => {
+  const { graphQuery } = await import('../../../api/ens-approvals')
+  const input = { owner: contract, hash }
+  expect(graphQuery(input)?.query).toContain('operatorApprovals')
+  expect(graphQuery({ ...input, query: 'custom' })).toEqual(graphQuery(input))
+  for (const bad of [
+    { owner: hash },
+    { owner: contract + '"' },
+    { hash: contract },
+    { hash: null },
+  ])
+    expect(graphQuery({ ...input, ...bad })).toBeUndefined()
+})

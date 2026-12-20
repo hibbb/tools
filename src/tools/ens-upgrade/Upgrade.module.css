@@ -87,3 +87,8 @@
     grid-row: auto;
   }
 }
+.approvals {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+}

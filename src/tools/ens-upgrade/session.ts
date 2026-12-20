@@ -26,6 +26,7 @@ function obj(value: unknown): Record<string, unknown> {
 }
 export function encodePlan(p: ReceiptPlan) {
   return {
+    grants: p.grants,
     name: p.name.name,
     owner: p.owner,
     manager: p.manager,
@@ -72,6 +73,12 @@ export function decodePlan(value: unknown): ReceiptPlan {
     (v.action === 'migrate' && records.length > 0 && !validTransactionHash(v.prepared))
   )
     throw Error()
+  const grants = v.grants
+  if (
+    grants !== undefined &&
+    (!Array.isArray(grants) || grants.length >= 1000 || !grants.every(validTransactionHash))
+  )
+    throw Error()
   const extra = v.coins ?? []
   if (
     !Array.isArray(extra) ||
@@ -93,6 +100,7 @@ export function decodePlan(value: unknown): ReceiptPlan {
       ? prepareResolver(name, owner, records).tx
       : migration(name, owner, v.wrapped, nextResolver)
   return {
+    grants,
     name,
     owner,
     manager,

@@ -18,6 +18,7 @@ import { ensName } from '../ens/resolve'
 import { universalResolverAddress } from '../ens/walletRecords'
 
 export class UpgradeError extends Error {}
+export class HistoryConflict extends UpgradeError {}
 export class PreparedResolverRequired extends UpgradeError {}
 export function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw new UpgradeError(message)

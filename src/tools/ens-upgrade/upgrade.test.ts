@@ -21,7 +21,9 @@ import {
   resolverRoles,
   contracts as c,
 } from './contracts'
-import { tokenOperators, childNodes } from './history'
+import { graphState, tokenOperators, childNodes } from './history'
+import { queryWorker } from './publicProvider'
+import { decodePlan, encodePlan } from './session'
 import { snapshot } from './node'
 import { separateManager, verifyV2Operators } from './inspect'
 import { confirm, preview, request } from './transaction'
@@ -130,21 +132,107 @@ test('按合约分别读取授权，撤销后清单为空', async () => {
   const { w, mode } = fixture()
   const s = await snapshot(w.provider)
   mode.operator = true
-  await expect(verifyV2Operators(s, owner, async () => [grant])).rejects.toThrow(
-    /检测到 V2 全局授权/,
+  const current = await verifyV2Operators(s, owner, async () => [grant])
+  expect(current).toMatchObject({ owner, registry: c.v2, operators: [other] })
+  const renewed = await verifyV2Operators(s, owner, async () => [
+    grant,
+    { ...grant, logIndex: '0x1', data: padHex('0x00') },
+    { ...grant, blockNumber: toHex(26653801), logIndex: '0x2' },
+  ])
+  expect(renewed.operators).toEqual(current.operators)
+  expect(renewed.digest).not.toBe(current.digest)
+  expect(renewed.grants).not.toEqual(current.grants)
+  await expect(
+    verifyV2Operators(s, owner, async () => [{ ...grant, data: padHex('0x02') }]),
+  ).rejects.toThrow(/格式异常/)
+  const multi = await tokenOperators(
+    async () => [
+      grant,
+      { ...grant, logIndex: '0x1', topics: [...grant.topics.slice(0, 2), padHex('0x33')] },
+    ],
+    owner,
+    s.block.number,
+    new Map(),
   )
+  expect(multi.operators).toHaveLength(2)
   const revoked = async () => [grant, { ...grant, logIndex: '0x1', data: padHex('0x00') }]
   await expect(verifyV2Operators(s, owner, revoked)).rejects.toThrow(/与历史不一致/)
   mode.operator = false
-  await verifyV2Operators(s, owner, revoked)
+  expect((await verifyV2Operators(s, owner, revoked)).operators).toEqual([])
   await expect(
-    tokenOperators(async () => [{ ...grant, address: c.registrar }], owner, 26653807n),
+    tokenOperators(async () => [{ ...grant, address: c.registrar }], owner, 26653807n, new Map()),
   ).rejects.toThrow(/历史事件/)
 })
 
+function emptyGraph(hash: string) {
+  return {
+    _meta: {
+      deployment: 'QmaQ5MLCKaKpLaJhjkjYf2XaepbhQTKqfCt5YsF6N5hnwo',
+      block: { number: 26653797, hash },
+      hasIndexingErrors: false,
+    },
+    operatorApprovals: [],
+  }
+}
+
+test('Subgraph 校验部署、区块、授权范围和完整性，近期 RPC 与索引交接不改变授权标识', async () => {
+  const anchor = { hash, number: 26653797n }
+  const row = {
+    contract: c.v2,
+    owner: { id: owner },
+    operator: { id: other },
+    approved: true,
+    updatedAtBlock: '26653797',
+  }
+  const data = { ...emptyGraph(hash), operatorApprovals: [row] }
+  for (const change of [
+    { deployment: 'unknown' },
+    { hasIndexingErrors: true },
+    { block: { ...data._meta.block, hash: blockHash } },
+    { block: { hash, number: 1 } },
+  ])
+    expect(() =>
+      graphState({ ...data, _meta: { ...data._meta, ...change } }, owner, anchor),
+    ).toThrow()
+  for (const rows of [
+    [row, row],
+    Array(1000).fill(row),
+    [{ ...row, contract: c.registry }],
+    [{ ...row, owner: { id: other } }],
+    [{ ...row, approved: 'false' }],
+    [{ ...row, updatedAtBlock: '26653798' }],
+    [{ ...row, operator: null }],
+  ])
+    expect(() => graphState({ ...data, operatorApprovals: rows }, owner, anchor)).toThrow()
+  const grant = {
+    ...log,
+    address: c.v2,
+    blockNumber: toHex(anchor.number),
+    topics: [toEventSelector('ApprovalForAll(address,address,bool)'), padHex(owner), padHex(other)],
+    data: padHex('0x01'),
+  }
+  const recent = await tokenOperators(async () => [grant], owner, 26653806n, new Map())
+  const indexed = await tokenOperators(
+    async () => [],
+    owner,
+    26653807n,
+    graphState(data, owner, anchor),
+  )
+  expect(indexed).toEqual(recent)
+  const revoked = await tokenOperators(
+    async () => [{ ...grant, blockNumber: toHex(anchor.number + 1n), data: padHex('0x00') }],
+    owner,
+    26653807n,
+    graphState(data, owner, anchor),
+  )
+  expect(revoked).toMatchObject({ candidates: [other], operators: [], grants: [] })
+  expect(revoked.digest).not.toBe(indexed.digest)
+})
 // Independent approval witness in the simulated chain.
 vi.mock('./publicProvider', () => ({
-  queryWorker: async () => [],
+  queryWorker: vi.fn(async (q) => ('graph' in q ? emptyGraph(q.hash) : [])),
+  hostedApprovals: false,
+
   alchemyEnabled: false,
   alchemyHistory: false,
 }))
@@ -213,7 +301,8 @@ function fixture() {
           case 'eth_chainId':
             return mode.chain
           case 'eth_getBlockByNumber':
-            if (params[0] === 'finalized' && !mode.finalized) return { ...block, number: '0x1' }
+            if (params[0] === 'finalized' && !mode.finalized)
+              return { ...block, number: toHex(26653807 - 64) }
             return {
               ...block,
               number: ['latest', 'finalized'].includes(String(params[0]))
@@ -542,7 +631,7 @@ test('错误链、代码变更、非持有人、包装关系异常、锁定、�
   }
 })
 
-test('V1 全局授权及其变化不影响迁移，独立 V2 全局授权会阻断', async () => {
+test('V1 全局授权及其变化不影响迁移，V2 授权来源冲突时阻断', async () => {
   const { w, mode } = fixture()
   mode.legacyGrant = true
   const rpc = vi.spyOn(w.provider, 'request')
@@ -637,4 +726,57 @@ test('部分保留也重新检查失败及原先为空的链，拒绝空清单�
   mode.baseValue = '0x'
   mode.changedProxy = true
   await expect(run()).rejects.toThrow(/通用解析器实现/)
+})
+
+test('已核实的授权只允许本次显式确认，签名前和回执均复查，原管理者仍受限', async () => {
+  const { w, mode } = fixture()
+  mode.operator = true
+  const witness = vi.mocked(queryWorker)
+  witness.mockImplementation(async (q) =>
+    'graph' in q
+      ? emptyGraph(q.hash)
+      : 'recent' in q && mode.operator
+        ? [
+            {
+              ...log,
+              address: c.v2,
+              blockNumber: toHex(26653807),
+              topics: [
+                toEventSelector('ApprovalForAll(address,address,bool)'),
+                padHex(owner),
+                padHex(other),
+              ],
+              data: padHex('0x01'),
+            },
+          ]
+        : [],
+  )
+  try {
+    const review = await preview(w, name.name, '')
+    expect(review.plan.approvals.operators).toEqual([other])
+    expect(() => request(review)).toThrow(/确认 V2/)
+    expect(() => request(review, { ...review })).toThrow(/确认 V2/)
+    const checked = await preview(w, name.name, '', review)
+    expect(request(checked, review)).toMatchObject(migration(name, owner, false, zeroAddress))
+    const restored = decodePlan(encodePlan(review.plan))
+    expect(restored).not.toHaveProperty('approvals')
+    mode.manager = other
+    await expect(preview(w, name.name, '')).rejects.toThrow(/原管理者/)
+    mode.manager = owner
+    mode.operator = false
+    await expect(preview(w, name.name, '', review)).rejects.toThrow(/授权已变化/)
+    const none = await preview(w, name.name, '')
+    expect(none.plan.approvals.operators).toEqual([])
+    mode.operator = true
+    await expect(preview(w, name.name, '', none)).rejects.toThrow(/授权已变化/)
+    mode.status = 2
+    await expect(confirm(w.provider, hash, restored)).resolves.toBe('success')
+    await expect(confirm(w.provider, hash, { ...restored, grants: undefined })).rejects.toThrow(
+      /预览之外/,
+    )
+    mode.operator = false
+    await expect(confirm(w.provider, hash, restored)).resolves.toBe('success')
+  } finally {
+    witness.mockImplementation(async (q) => ('graph' in q ? emptyGraph(q.hash) : []))
+  }
 })

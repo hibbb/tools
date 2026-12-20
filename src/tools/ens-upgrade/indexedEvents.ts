@@ -1,14 +1,27 @@
 import { readJson } from '../../chain/readJson'
 import type { GetLogs, Log } from './history'
 
+export type GraphQuery = { graph: true; owner: string; hash: string }
+export function graphRead({ owner, hash }: GraphQuery) {
+  return fetchJson('/api/ens-approvals', 'ENS Subgraph', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ owner, hash }),
+  })
+}
 export type Query = {
   filter: Parameters<GetLogs>[0]
   hash: string
   source?: 'blockscout' | 'routescan'
 }
-export type RecentQuery = Query & { recent: true; anchor?: { tag: string; hash: string } }
+export type RecentQuery = Query & {
+  recent: true
+  drpc?: boolean
+  anchor?: { tag: string; hash: string }
+}
 
 export class LogsError extends Error {}
+export class InvalidHistory extends LogsError {}
 
 async function fetchJson(url: string, source: string, options?: RequestInit) {
   let response: Response
@@ -17,13 +30,19 @@ async function fetchJson(url: string, source: string, options?: RequestInit) {
       ...options,
       credentials: 'omit',
       redirect: 'error',
-      referrerPolicy: 'no-referrer',
+      referrerPolicy: url.startsWith('/') ? 'same-origin' : 'no-referrer',
       cache: 'no-store',
     })
   } catch {
     throw new LogsError(source + ' 网络连接失败，请检查网络或浏览器跨域访问。')
   }
-  if (!response.ok) {
+  if (!response.ok || response.status === 204) {
+    if (source === 'ENS Subgraph') {
+      if (response.status === 404)
+        throw new LogsError('未配置 ENS 授权接口，请检查服务端 THE_GRAPH_API_KEY。')
+      if (response.status === 502)
+        throw new LogsError('ENS Subgraph 暂未返回有效快照，请稍后重试或检查密钥和域名限制。')
+    }
     throw new LogsError(
       source +
         (response.status === 429 ? ' 请求频率受限。' : ' 接口返回 HTTP ' + response.status + '。'),
@@ -67,12 +86,15 @@ export async function indexedEvents({ filter, hash, source = 'blockscout' }: Que
       source,
     )
     const block = result as { number?: unknown; hash?: unknown } | null
-    if (block?.number !== toBlock || block.hash !== hash.toLowerCase())
-      throw new LogsError(label + ' 历史区块哈希不一致。')
+    if (!block) throw new LogsError('Routescan 历史区块未同步。')
+    if (block.number !== toBlock || block.hash !== hash.toLowerCase())
+      throw new InvalidHistory(label + ' 历史区块哈希不一致。')
     // Keyless Routescan data API is limited to two requests per second.
     await new Promise((resolve) => setTimeout(resolve, 650))
   } else {
     const block = await get('/v2/blocks/' + end, source)
+    if (block.hash && block.hash !== hash.toLowerCase())
+      throw new InvalidHistory('Blockscout 区块哈希不一致。')
     if (
       block.hash !== hash.toLowerCase() ||
       String(block.height) !== end ||
@@ -103,8 +125,9 @@ export async function indexedEvents({ filter, hash, source = 'blockscout' }: Que
       }
     } else if (topics.length) throw Error()
     const { status, message, result } = await get('?' + params, source)
-    if (!Array.isArray(result) || result.length >= 1000)
-      throw new LogsError(label + ' 日志查询失败或结果达到接口上限。')
+    if (Array.isArray(result) && result.length >= 1000)
+      throw new InvalidHistory(label + ' 日志达到上限。')
+    if (!Array.isArray(result)) throw new LogsError(label + ' 日志查询失败或结果达到接口上限。')
     if (
       !result.length &&
       ((status === '0' && message === 'No logs found') ||
@@ -147,9 +170,10 @@ export async function indexedEvents({ filter, hash, source = 'blockscout' }: Que
   )
 }
 
-// PublicNode is used only for the short suffix if the wallet cannot read it.
+// Bound direct RPC queries to the recent suffix.
 // Verify both ends against the wallet before accepting any logs.
-export async function recentEvents({ filter, hash, anchor }: RecentQuery) {
+export async function recentEvents({ filter, hash, anchor, drpc }: RecentQuery) {
+  const node = drpc ? 'dRPC' : 'PublicNode'
   const calls: { jsonrpc: string; id: number; method: string; params: unknown[] }[] = [
     { jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: [filter.toBlock, false] },
     { jsonrpc: '2.0', id: 2, method: 'eth_getLogs', params: [filter] },
@@ -163,32 +187,37 @@ export async function recentEvents({ filter, hash, anchor }: RecentQuery) {
     })
   if (BigInt(filter.toBlock) - BigInt(filter.fromBlock) >= 128n)
     throw new LogsError('最近区块范围异常。')
-  const raw = await fetchJson('https://ethereum-rpc.publicnode.com/', 'PublicNode', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(calls),
-  })
+  const raw = await fetchJson(
+    drpc ? 'https://eth.drpc.org/' : 'https://ethereum-rpc.publicnode.com/',
+    node,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(calls),
+    },
+  )
   if (
     !Array.isArray(raw) ||
     raw.length !== calls.length ||
     raw.some((row) => !row || row.jsonrpc !== '2.0' || 'error' in row)
   )
-    throw new LogsError('PublicNode 最近区块查询失败。')
+    throw new LogsError(node + ' 最近区块查询失败。')
   const responses = raw
   function result(id: number) {
     const rows = responses.filter((row) => row.id === id)
-    if (rows.length !== 1) throw new LogsError('PublicNode RPC 响应不一致。')
+    if (rows.length !== 1) throw new InvalidHistory(node + ' RPC 响应不一致。')
     return rows[0].result
   }
   function verifyBlock(id: number, tag: string, expected: string) {
     const block = result(id)
-    if (block?.number !== tag || block.hash !== expected)
-      throw new LogsError('PublicNode 与钱包的区块哈希不一致。')
+    if (!block) throw new LogsError(node + ' 区块未同步。')
+    if (block.number !== tag || block.hash !== expected)
+      throw new InvalidHistory(node + ' 与钱包的区块哈希不一致。')
   }
   verifyBlock(1, filter.toBlock, hash)
   if (anchor) verifyBlock(3, anchor.tag, anchor.hash)
   const logs = result(2)
-  if (!Array.isArray(logs)) throw new LogsError('PublicNode 返回无效事件。')
+  if (!Array.isArray(logs)) throw new InvalidHistory(node + ' 返回无效事件。')
   return logs
 }
 
@@ -198,6 +227,7 @@ export type PublicQuery = {
   params: unknown[]
   source?: 'alchemy'
 }
+declare const __TOOLS_HOSTED_APPROVALS__: boolean
 export async function publicRead({ method, params, source }: PublicQuery) {
   if (
     !['eth_chainId', 'eth_getBlockByNumber', 'eth_getCode', 'eth_call', 'eth_getLogs'].includes(
@@ -207,7 +237,11 @@ export async function publicRead({ method, params, source }: PublicQuery) {
     throw new LogsError('公共节点仅支持只读检查。')
   const label = source === 'alchemy' ? 'Alchemy' : 'PublicNode'
   const data = (await fetchJson(
-    source === 'alchemy' ? '/__tools/alchemy' : 'https://ethereum-rpc.publicnode.com/',
+    source === 'alchemy'
+      ? __TOOLS_HOSTED_APPROVALS__
+        ? '/api/ens-approvals'
+        : '/__tools/alchemy'
+      : 'https://ethereum-rpc.publicnode.com/',
     label,
     {
       method: 'POST',

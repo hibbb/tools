@@ -20,7 +20,13 @@ import {
   PreparedResolverRequired,
   type RecordSelector,
 } from './contracts'
-import { separateManager, type MigrationChoice, type ReceiptPlan } from './inspect'
+import {
+  ApprovalRisk,
+  type Approvals,
+  separateManager,
+  type MigrationChoice,
+  type ReceiptPlan,
+} from './inspect'
 import { ensSessions, loadDraft, saveDraft, clearDraft, type Draft } from './session'
 import {
   transactionHash,
@@ -34,7 +40,58 @@ import { defaultCoin, supportedResolver } from './records'
 import { confirm, preview, request, type Review } from './transaction'
 import styles from './Upgrade.module.css'
 
+function OperatorWarning({
+  approvals,
+  onLeave,
+  onRetry,
+}: {
+  approvals: Approvals
+  onLeave?: () => void
+  onRetry?: () => void
+}) {
+  if (!approvals.operators.length) return null
+  return (
+    <div className={styles.approvals}>
+      <h3>V2 全局授权 · Ethereum 主网 · 区块 {String(approvals.block)}</h3>
+      <div className={styles.compact}>
+        <Result label="授权账户" value={approvals.owner} />
+        <Result label="Registry" value={getAddress(approvals.registry)} />
+        {approvals.operators.map((operator, i) => (
+          <div key={operator}>
+            <Result label={'Operator ' + (i + 1)} value={operator} />
+            <a
+              href={`https://revoke.cash/address/${approvals.owner}?chainId=1&spenderSearch=${operator}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onLeave}
+              onAuxClick={onLeave}
+            >
+              前往 Revoke.cash 核对并撤销此操作员授权 ↗
+            </a>
+          </div>
+        ))}
+      </div>
+      <p className="status-note" data-tone="danger">
+        这些操作员可在持有人权限范围内转移名称、更换解析器，影响该账户在此 Registry
+        持有的所有名称，包括本次迁移的名称。迁移不会撤销授权。
+      </p>
+      <p>
+        链接按操作员筛选，可能列出多个合约。请核对上方 Registry
+        完整地址，逐项撤销，等待上链后返回重新检查。
+      </p>
+      {onRetry && (
+        <div>
+          <button className="quiet" onClick={onRetry}>
+            重新检查授权并预览
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 type Pending = {
+  approvals?: Approvals
   session: TransactionSession<ReceiptPlan>
   provider?: Provider
   status: 'waiting' | 'paused' | 'included' | 'failed' | 'success'
@@ -102,6 +159,9 @@ function Details({ review }: { review: Review }) {
           address={plan.nextResolver}
           empty="无"
         />
+        {!plan.approvals.operators.length && (
+          <Result label="V2 全局授权" display={`未发现有效授权 · 区块 ${plan.approvals.block}`} />
+        )}
         <Result label="交易目标" value={plan.tx.to} />
         {!preparing && <Result label="代币接收方" value={getAddress(contracts.receiver)} />}
         <Result label="交易金额" display="0 ETH" />
@@ -214,13 +274,18 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
   const [needsProof, setNeedsProof] = useState(false)
   const resumeDraft = useRef(!!initial.session || !!initial.draft)
   const [review, setReview] = useState<Review>()
+  const [operatorConsent, setOperatorConsent] = useState<Review>()
+  const [blocked, setBlocked] = useState<Approvals>()
   const [accepted, setAccepted] = useState(false)
   const [removeManager, setRemoveManager] = useState(false)
   const needsConsent = review?.plan.action === 'migrate' && separateManager(review.plan)
   const [info, setInfo] = useState<NameInfo>()
   const [allowPartial, setAllowPartial] = useState(false)
   const [extraSelectors, setExtraSelectors] = useState<RecordSelector[]>([])
-  const ready = accepted && (!needsConsent || removeManager)
+  const ready =
+    accepted &&
+    (!review?.plan.approvals.operators.length || operatorConsent === review) &&
+    (!needsConsent || removeManager)
   const [error, setError] = useState('')
   const [previewFeedback, setPreviewFeedback] = useState(false)
   const [busy, setBusy] = useState('')
@@ -251,6 +316,8 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
     setDraft((current) => ({ ...current, ...patch }))
   }
   function clear(reason = '') {
+    setOperatorConsent(undefined)
+    setBlocked(undefined)
     setReview(undefined)
     setAccepted(false)
     setRemoveManager(false)
@@ -341,7 +408,16 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
       timer: ReturnType<typeof setTimeout>
     async function poll() {
       try {
-        const status = await confirm(provider, hash, pending.session.payload, controller.signal)
+        let approvals: Approvals | undefined
+        const status = await confirm(
+          provider,
+          hash,
+          pending.session.payload,
+          controller.signal,
+          (result) => {
+            approvals = result
+          },
+        )
         if (stopped) return
         if (status === 'pending' && ++count < 24) {
           timer = setTimeout(poll, 5000)
@@ -366,12 +442,19 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
         }
         setTracking({
           ...pending,
+          approvals,
           session: saved,
           status: status === 'pending' ? 'paused' : status,
           restored: false,
         })
       } catch (e) {
-        if (!stopped) setTracking({ ...pending, status: 'paused', note: message(e) })
+        if (!stopped)
+          setTracking({
+            ...pending,
+            approvals: e instanceof ApprovalRisk ? e.approvals : undefined,
+            status: 'paused',
+            note: message(e),
+          })
       }
     }
     void poll()
@@ -415,6 +498,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
       })
     } catch (e) {
       if (valid()) {
+        if (e instanceof ApprovalRisk) setBlocked(e.approvals)
         if (e instanceof PreparedResolverRequired) setNeedsProof(true)
         setError(message(e))
       }
@@ -455,16 +539,20 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
   }
   function checkName() {
     if (!wallet || !info) return
-    void run('正在检查名称并模拟交易', async (valid, signal) => {
-      const choice: MigrationChoice = {
-        mode,
-        info,
-        records: mode === 'preserve' ? canonicalRecords(entries) : [],
-        allowPartial,
-      }
-      const result = await preview(wallet, input, proof, undefined, choice, signal)
-      if (valid()) setReview(result)
-    }, true)
+    void run(
+      '正在检查名称并模拟交易',
+      async (valid, signal) => {
+        const choice: MigrationChoice = {
+          mode,
+          info,
+          records: mode === 'preserve' ? canonicalRecords(entries) : [],
+          allowPartial,
+        }
+        const result = await preview(wallet, input, proof, undefined, choice, signal)
+        if (valid()) setReview(result)
+      },
+      true,
+    )
   }
   function send() {
     if (!review || !wallet || !ready) return
@@ -472,6 +560,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
       const checked = await preview(wallet, input, proof, review, undefined, signal)
       if (!valid() || document.hidden || location.hash !== '#/ens-upgrade')
         throw new UpgradeError('页面状态已变化，请重新预览。')
+      const tx = request(checked, operatorConsent)
       const provider = wallet.provider
       const previous = prepared ? tracking.session : undefined
       let saved: TransactionSession<ReceiptPlan>
@@ -480,7 +569,12 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
       } catch (e) {
         throw new UpgradeError(e instanceof Error ? e.message : '无法保存本地交易进度。')
       }
-      if (!valid() || document.hidden || location.hash !== '#/ens-upgrade') {
+      if (
+        !valid() ||
+        Date.now() >= checked.expires ||
+        document.hidden ||
+        location.hash !== '#/ens-upgrade'
+      ) {
         ensSessions.cancel(saved, previous)
         throw new UpgradeError('页面状态已变化，请重新预览。')
       }
@@ -491,7 +585,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
         const hash = transactionHash(
           await provider.request({
             method: 'eth_sendTransaction',
-            params: [request(checked)],
+            params: [tx],
           }),
         )
         if (!hash) throw Error()
@@ -586,8 +680,9 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
         </p>
         <p>如第一笔部署成功后中断，可以用部署交易哈希和同一记录清单恢复，无需重复部署。</p>
         <p>
-          第三方查询服务可能看到 IP、名称哈希和公开地址。V2
-          全局授权使用两个来源核对，其他历史日志在钱包查询失败时使用备用来源。
+          第三方查询服务可能看到 IP、名称哈希和公开地址。V2 全局授权使用 ENS 官方 Subgraph
+          发现操作员，并通过主网 RPC 补查近期事件及当前权限。打开 Revoke.cash
+          链接会向该站点提供账户和操作员地址。
         </p>
         <p>
           <a href="https://app.ens.domains/" target="_blank" rel="noopener noreferrer">
@@ -659,7 +754,9 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
             )}
             <Notice message={invalid} />
 
-            {!previewFeedback && (connecting || busy) && <p role="status">{connecting ? '正在连接钱包' : busy}…</p>}
+            {!previewFeedback && (connecting || busy) && (
+              <p role="status">{connecting ? '正在连接钱包' : busy}…</p>
+            )}
             {!previewFeedback && <Notice message={error} />}
           </section>
           {info && (
@@ -833,6 +930,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                   </div>
                   {previewFeedback && busy && <p role="status">{busy}…</p>}
                   {previewFeedback && <Notice message={error} />}
+                  {blocked && <OperatorWarning approvals={blocked} onRetry={checkName} />}
                 </section>
               )}
             </>
@@ -841,6 +939,23 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
             <>
               <Details review={review} />
               <section>
+                {!!review.plan.approvals.operators.length && (
+                  <>
+                    <OperatorWarning
+                      approvals={review.plan.approvals}
+                      onLeave={() => clear('撤销上链后，请重新检查并预览。')}
+                      onRetry={checkName}
+                    />
+                    <label className={css.check}>
+                      <input
+                        type="checkbox"
+                        checked={operatorConsent === review}
+                        onChange={(e) => setOperatorConsent(e.target.checked ? review : undefined)}
+                      />
+                      我了解授权仍有效及其风险，仍要继续迁移
+                    </label>
+                  </>
+                )}
                 {needsConsent && (
                   <label className={css.check}>
                     <input
@@ -911,6 +1026,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                 <bdi>{tracking.session.payload.name.name}</bdi> ·{' '}
                 {tracking.session.payload.action === 'prepare' ? '准备解析器' : '迁移名称'}
               </p>
+              {tracking.approvals && <OperatorWarning approvals={tracking.approvals} />}
               {tracking.session.hash && (
                 <Result
                   label="交易哈希"

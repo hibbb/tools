@@ -26,7 +26,9 @@ import {
   type Name,
 } from './contracts'
 import { preferredLogs, type HistoryCache } from './indexed'
-import { logsOf, tokenOperators, childNodes, type GetLogs } from './history'
+import { blockOf } from '../../chain/read'
+import { queryWorker } from './publicProvider'
+import { graphState, logsOf, tokenOperators, childNodes, type GetLogs } from './history'
 import { checkInfo, readName, type NameInfo } from './nameInfo'
 import {
   addressCoins,
@@ -48,7 +50,19 @@ export type MigrationChoice = {
 
 import { inclusion, same, session, snapshot, type Snapshot, type Tx } from './node'
 
+export type Approvals = Awaited<ReturnType<typeof verifyV2Operators>>
+export class ApprovalRisk extends UpgradeError {
+  constructor(
+    message: string,
+    readonly approvals: Approvals,
+  ) {
+    super(message)
+  }
+}
+
 export type Plan = {
+  approvals: Approvals
+  grants: Hex[]
   choice: MigrationChoice
   records: RecordEntry[]
   coins: bigint[]
@@ -88,7 +102,7 @@ export type ReceiptPlan = Pick<
   | 'coins'
   | 'records'
   | 'prepared'
->
+> & { grants?: Hex[] }
 
 // For wrapped names the registry points to NameWrapper, not an independent manager.
 export function separateManager(plan: Pick<Plan, 'wrapped' | 'manager' | 'owner'>) {
@@ -106,14 +120,21 @@ export async function accountDelegate(s: Snapshot, owner: Address) {
   return c.metamask
 }
 
-export async function verifyV2Operators(
-  s: Snapshot,
-  owner: Address,
-  getLogs: GetLogs,
-  from?: bigint,
-) {
-  const candidates = new Set<Address>()
-  const operators = await tokenOperators(getLogs, owner, s.block.number, from, candidates)
+export async function verifyV2Operators(s: Snapshot, owner: Address, getLogs: GetLogs) {
+  const height = s.block.number - 10n
+  const anchor = blockOf(await s.rpc('eth_getBlockByNumber', [toHex(height), false]))
+  check(anchor.number === height && BigInt(anchor.hash) !== 0n, '授权快照区块异常。')
+  const raw = await queryWorker(
+    { graph: true, owner: owner.toLowerCase(), hash: anchor.hash },
+    s.signal,
+  )
+  const states = graphState(raw, owner, anchor)
+  const { candidates, operators, grants, digest } = await tokenOperators(
+    getLogs,
+    owner,
+    s.block.number,
+    states,
+  )
   for (const operator of candidates) {
     const approved = await s.client.readContract({
       ...s.call(c.v2),
@@ -122,7 +143,7 @@ export async function verifyV2Operators(
     })
     check(approved === operators.includes(operator), 'V2 授权与历史不一致。')
   }
-  check(!operators.length, '检测到 V2 全局授权，请先核对操作员。' + operators.join('，'))
+  return { owner, registry: c.v2, chainId: 1, block: s.block.number, operators, grants, digest }
 }
 
 function addrCall(n: Name) {
@@ -328,8 +349,12 @@ async function build(
   }
   const getLogs = preferredLogs(s, cache)
   // New V2 all-token approvals affect every acquired name and must be known.
-  await verifyV2Operators(s, owner, getLogs)
+  const approvals = await verifyV2Operators(s, owner, getLogs)
   if (!wrapped && manager !== zeroAddress && manager !== owner) {
+    if (approvals.operators.includes(manager)) {
+      await s.finish()
+      throw new ApprovalRisk('原管理者仍有 V2 全局授权。请先撤销该授权，再重新检查。', approvals)
+    }
     check(
       !(await client.readContract({
         ...call(c.v2),
@@ -379,6 +404,8 @@ async function build(
     ...records,
   ])
   const common = {
+    approvals,
+    grants: approvals.grants,
     coins,
     choice,
     records,

@@ -106,7 +106,7 @@ Gas Tracker 通过当前节点读取 Chainlink ETH/USD 主网代理合约 [`0x5f
 
 - [Resolvio](https://www.resolvio.xyz/) 提供[无需密钥的公共接口](https://docs.namespace.ninja/user-guide/resolvio)。使用 Resolvio 时，只有点击查询，才会向 `api.resolvio.xyz` 发送规范化名称或地址。正查使用 `/ens/v2/profile/:name`，反查使用 `/ens/v2/reverse/:address/profile`。第三方可看到查询内容和请求 IP，响应可能来自缓存。反查会核对服务返回的名称和 ETH 地址是否匹配，但不代表独立的链上验证。
 - 两个来源均可一次查询 ETH、Base、Arbitrum、Optimism、Polygon、Celo、Bitcoin、Solana 地址、内容哈希和 12 个常用文本键，包括头像、简介、网站、邮箱、社交账号等。Resolvio 记录需通过链标识核对。Bitcoin 校验主网 Base58Check 或 [Bech32 / Bech32m](https://bips.dev/350/) 地址，Solana 校验 Base58 解码后的 32 字节长度。格式检查不能证明地址归属。仅展示实际返回的记录，不枚举自定义键。头像和链接以纯文本呈现。失败时不会自动改用另一来源。
-- 生产预览和 Vercel 上，主页面和本地计算 Worker 使用 `connect-src 'none'`。仅允许 `assets/resolvio.worker-*.js` 访问 `https://api.resolvio.xyz/ens/v2/`，`assets/ensLogs.worker-*.js` 访问 `https://eth.blockscout.com`、`https://api.routescan.io` 与 `https://ethereum-rpc.publicnode.com`，`assets/gas.worker-*.js` 访问 `https://ethereum-rpc.publicnode.com`。其他托管环境需同步配置这些响应头规则。
+- 生产预览和 Vercel 上，主页面和本地计算 Worker 使用 `connect-src 'none'`。仅允许 `assets/resolvio.worker-*.js` 访问 `https://api.resolvio.xyz/ens/v2/`，`assets/ensLogs.worker-*.js` 访问 `https://eth.blockscout.com`、`https://api.routescan.io`、`https://eth.drpc.org`、同源授权接口与 `https://ethereum-rpc.publicnode.com`，`assets/gas.worker-*.js` 访问 `https://ethereum-rpc.publicnode.com`。其他托管环境需同步配置这些响应头规则。
 
 ## 浏览器钱包连接
 
@@ -128,16 +128,18 @@ Gas Tracker 通过当前节点读取 Chainlink ETH/USD 主网代理合约 [`0x5f
 **范围与风险**
 
 - 未包装名称存在独立 V1 管理者时，迁移后失去管理权限，需单独确认。旧收款地址可能属于原管理者，保留或修改地址应逐项核对。钱包确认到区块收录之间仍可能有 V1 记录或归属变化。
-- 支持经代码哈希核验的普通账户及现有 MetaMask EIP-7702 委托账户。V1 代币全局授权不会继承为 V2 名称权限，原授权在迁移前和其他 V1 名称仍有影响。迁移无需扫描或撤销 V1 全局授权。发现 V2 Registry 全局授权则停止。
+- 支持经代码哈希核验的普通账户及现有 MetaMask EIP-7702 委托账户。V1 代币全局授权不会继承为 V2 名称权限，原授权在迁移前和其他 V1 名称仍有影响。迁移无需扫描或撤销 V1 全局授权。V2 操作员可能转移名称或更换解析器，迁移不会撤销授权。每次预览需单独确认有效授权风险。独立原管理者仍有授权时必须先撤销。Revoke.cash 链接按账户、主网和操作员预筛选，点击后会向该站点提供上述地址。请核对 Registry 完整地址，逐项撤销并在上链后重新检查。
 - 自动记录发现基于标准 PublicResolver 事件与同一区块的当前存储值，处理记录版本清空和默认 EVM 地址回退。历史查询失败、自定义解析器或不支持的记录应显示不完整。只保证所选且逐项核验的条目，无法自动完整复制链下、通配符、子名称、Pubkey、DNS 和其他复杂记录。保留解析时已知地址读取失败会阻止预览。不完整发现需另外确认，遗漏或移除显式链地址可能导致默认 EVM 地址接管收款。显式零地址与未设置含义不同，支持原样保留，不能新增。通用解析器代理与实现均固定核验，未知升级时需等待工具更新。新解析器独立部署，无共享记录和升级权限。
-- V2 全局授权需要两路日志一致，并逐一回读历史操作员当前权限。长区间使用钱包、Blockscout、Routescan 或已启用长历史的 Alchemy，最近区间使用钱包、PublicNode 或本地 Alchemy。来源不足或冲突时停止，钱包与公共节点可能共用上游，两路一致仍不能证明历史完整。其他历史优先用钱包节点（未连接时使用公共 RPC），失败时启用备用来源。使用距最新区块 32 个区块的历史锚点，并由钱包节点或备用 PublicNode 补齐最近区块。签名前可复用同一操作内经区块哈希核验的历史前缀。第三方可见 IP、名称哈希、公开账户及合约地址，查询依赖数据源完整返回事件。发现 V2 权限、子名称安全检查等不完整时暂停迁移。
+- V2 全局授权通过 [ENS 官方 Subgraph](https://docs.ens.domains/web/subgraph/) 查询主网 ETHRegistry 的操作员，包括已撤销项。按钱包快照前 10 块的哈希固定查询，核对部署、区块和索引状态。近期 10 块从钱包、Alchemy、PublicNode、dRPC 中取得两份一致日志，再对每个候选操作员回读快照区块的 `isApprovedForAll`。预览与提交前分别核对。索引滞后、部署变更、单页达到 1000 项、无法取得一致日志或链上状态冲突时暂停迁移。历史发现依赖索引完整性，RPC 回读无法发现被索引遗漏且近期没有事件的操作员。
+- 其他历史优先用钱包节点（未连接时使用公共 RPC），失败时启用备用来源。其他事件使用距最新区块 32 个区块的历史锚点，并由钱包节点或备用 PublicNode 补齐最近区块。签名前可复用同一操作内经区块哈希核验的历史前缀。第三方可见 IP、名称哈希、公开账户及合约地址，查询依赖数据源完整返回事件。发现 V2 权限、子名称安全检查等不完整时暂停迁移。
 - 预置解析器由原持有人管理，日后转让名称需核对解析器及权限。迁移后建议在 [ENS Explorer](https://explorer.ens.domains/) 复查再用于收款。
 
-### 本地 Alchemy RPC（可选）
+### 本地 ENS 授权查询与可选 Alchemy RPC
 
-如有自己的 Alchemy Ethereum Mainnet API Key，可以在项目根目录的 `.env.local` 配置并重新启动 `pnpm dev`。
+ENS 迁移预览需要 The Graph 密钥。请在项目根目录的 `.env.local` 配置并重新启动 `pnpm dev`。若启用了域名限制，请允许实际开发地址（如 `http://localhost:5173`）和 [ENS 主网子图](https://thegraph.com/explorer/subgraphs/5XqPmWe6gjyrJtFn9cLy237i4cWw2j9HcUJEXsP5qGtH)。
 
 ```dotenv
+THE_GRAPH_API_KEY=你的TheGraph_API_Key
 ALCHEMY_API_KEY=你的Alchemy_API_Key
 # 仅支持长历史查询的套餐才开启，默认 false
 ALCHEMY_HISTORY=false
@@ -146,6 +148,10 @@ ALCHEMY_HISTORY=false
 `ALCHEMY_API_KEY` 由 Vite 本地开发服务器读取，只向固定的 Alchemy 主网端点转发白名单内的只读 RPC。配置后，ENS 升级的自动来源仍优先使用已连接钱包，未连接钱包时可使用 Alchemy。近期日志补查可使用免费套餐的 10 区块分段请求。此配置只在本机开发服务启用，避免把密钥或开放代理发布至公开部署。公开站点仍可使用钱包自定义 Alchemy RPC 和原有索引服务。不要为 API Key 添加 `VITE_` 前缀。若 Alchemy 已启用域名或 IP 白名单，需要允许本机开发 Origin 或服务器出口 IP。只有支持长范围 eth_getLogs 的套餐才能设置 `ALCHEMY_HISTORY=true`。此时钱包历史查询失败后可使用 Alchemy 补查，再回退 Blockscout、Routescan。
 
 `.env.local` 已由 Git 忽略，密钥不会进入浏览器构建产物。参见 [Alchemy 日志查询限制](https://www.alchemy.com/docs/chains/ethereum/ethereum-api-endpoints/eth-get-logs)。
+
+### Vercel 授权查询
+
+在 Vercel 设置服务端变量 `THE_GRAPH_API_KEY`，按需另设 `ENS_APPROVALS_ALCHEMY_KEY` 并重新部署。纯静态托管和 `pnpm preview` 不运行该接口，无法完成迁移预览。客户端只接收 Alchemy 启用标志。独立接口 `/api/ens-approvals` 限定同源 POST，仅允许固定的 ENS 授权查询和可选的主网区块头、指定 ETHRegistry 按账户的 ApprovalForAll 日志查询（最多 10 块）。每个实例每分钟最多转发 120 次请求。同源校验无法防止非浏览器调用，建议使用独立的限额密钥并配置防火墙限流和费用告警。勿将密钥放进 VITE_ 变量。
 
 ### 给新工具接入钱包
 
@@ -193,4 +199,4 @@ pnpm test:e2e
 
 浏览器只需在首次安装或 Playwright 升级后下载。端到端测试先做类型检查和生产构建，再使用本机 4173 端口运行。请确保该端口空闲，或已在运行本项目的生产预览。
 
-单独预览生产构建可以运行 `pnpm build`，再运行 `pnpm preview`。部署时只发布 `dist/`，Vercel 与本机预览共用 `vercel.json` 的响应头，其他静态托管平台需为页面与 Worker 配置同样的响应头。站点首次打开和首次使用工具会加载同源静态资源。钱包会话就绪后可以断网派生账户。
+单独预览生产构建可以运行 `pnpm build`，再运行 `pnpm preview`。静态资源仅发布 `dist/`，ENS 迁移还需部署上文的 `api/ens-approvals.ts` 服务端接口。Vercel 与本机预览共用 `vercel.json` 的响应头，其他静态托管平台需为页面与 Worker 配置同样的响应头。站点首次打开和首次使用工具会加载同源静态资源。钱包会话就绪后可以断网派生账户。

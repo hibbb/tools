@@ -1,10 +1,16 @@
 import { toHex } from 'viem'
 import { blockOf } from '../../chain/read'
-import { contracts, check, UpgradeError } from './contracts'
+import { contracts, check, UpgradeError, HistoryConflict } from './contracts'
 import { filteredLogs, type GetLogs } from './history'
 import { read, type Snapshot } from './node'
 import type { Provider } from '../../wallet'
-import { alchemyEnabled, alchemyHistory, alchemyProvider, queryWorker } from './publicProvider'
+import {
+  hostedApprovals,
+  alchemyEnabled,
+  alchemyHistory,
+  alchemyProvider,
+  queryWorker,
+} from './publicProvider'
 
 type Anchor = { tag: string; hash: string }
 
@@ -22,10 +28,8 @@ export async function alchemyLogs(
     const block = blockOf(
       await read(provider, 'eth_getBlockByNumber', [expected.tag, false], undefined, signal),
     )
-    check(
-      block.tag === expected.tag && block.hash === expected.hash,
-      'Alchemy 与钱包的区块哈希不一致。',
-    )
+    if (block.tag !== expected.tag || block.hash !== expected.hash)
+      throw new HistoryConflict('Alchemy 与钱包的区块哈希不一致。')
   }
   await verify(head)
   if (anchor) await verify(anchor)
@@ -36,7 +40,12 @@ export async function alchemyLogs(
   for (let from = first; from <= last;) {
     const to = long || last - from < 10n ? last : from + 9n
     const part = { ...filter, fromBlock: toHex(from), toBlock: toHex(to) }
-    logs.push(...filteredLogs(await read(provider, 'eth_getLogs', [part], undefined, signal), part))
+    const raw = await read(provider, 'eth_getLogs', [part], undefined, signal)
+    try {
+      logs.push(...filteredLogs(raw, part))
+    } catch {
+      throw new HistoryConflict('Alchemy 授权或历史日志不完整。')
+    }
     from = to + 1n
   }
   await verify(head)
@@ -55,37 +64,47 @@ export type HistoryCache = {
 export function newHistoryCache(): HistoryCache {
   return { prefixes: new Map(), source: 'blockscout' }
 }
-// Approval scans must agree across two sources even for an empty result.
-// Indexers may lag, so use them only for the prefix; recent blocks need direct RPC.
-async function verifiedApprovals(
-  s: Snapshot,
-  filter: Parameters<GetLogs>[0],
-  prefix?: HistoryPrefix,
-) {
-  const { block, signal, rpc } = s
-  const logs = [...(prefix?.logs ?? [])]
-  let anchor: Anchor | undefined = prefix && { tag: prefix.tag, hash: prefix.hash }
-  const compare = async (range: typeof filter, head: Anchor, recent: boolean) => {
-    const sources = [
-      () => rpc('eth_getLogs', [range], 10000),
-      ...(recent
-        ? [() => queryWorker({ recent: true, filter: range, hash: head.hash, anchor }, signal)]
-        : (['blockscout', 'routescan'] as const).map(
-            (source) => () => queryWorker({ source, filter: range, hash: head.hash }, signal),
-          )),
-      ...((recent ? alchemyEnabled : alchemyHistory)
-        ? [() => alchemyLogs(alchemyProvider, range, head, anchor, !recent, signal)]
-        : []),
-    ]
-    let first: ReturnType<typeof filteredLogs> | undefined
-    for (const fetch of sources) {
-      let rows: ReturnType<typeof filteredLogs>
+
+// The Graph supplies the baseline. Only the last 10 blocks need RPC logs.
+async function verifiedApprovals(s: Snapshot, range: Parameters<GetLogs>[0]) {
+  const { signal, rpc, block: head } = s
+  check(head.number - BigInt(range.fromBlock) < 10n, 'V2 授权日志范围异常。')
+  const pending: [string, () => Promise<unknown>][] = [
+    ['钱包', () => rpc('eth_getLogs', [range], 10000)],
+    ...(alchemyEnabled || hostedApprovals
+      ? [
+          [
+            'Alchemy',
+            () => alchemyLogs(alchemyProvider, range, head, undefined, false, signal),
+          ] as [string, () => Promise<unknown>],
+        ]
+      : []),
+    ['PublicNode', () => queryWorker({ recent: true, filter: range, hash: head.hash }, signal)],
+    [
+      'dRPC',
+      () => queryWorker({ recent: true, drpc: true, filter: range, hash: head.hash }, signal),
+    ],
+  ]
+  const failures = new Map<string, string>()
+  let first: HistoryPrefix['logs'] | undefined
+
+  for (let round = 0; round < 2; round++) {
+    if (round) await new Promise((resolve) => setTimeout(resolve, 650))
+    for (const [name, load] of pending.splice(0)) {
+      signal?.throwIfAborted()
+      let raw: unknown
       try {
-        rows = filteredLogs(await fetch(), range)
-      } catch {
+        raw = await load()
+      } catch (e) {
         signal?.throwIfAborted()
+        if (e instanceof HistoryConflict) throw e
+        const reason = e instanceof UpgradeError ? e.message : '请求失败'
+        failures.set(name, reason.startsWith(name) ? reason.slice(name.length).trim() : reason)
+        if (!/超时|范围|不支持/.test(reason)) pending.push([name, load])
         continue
       }
+      failures.delete(name)
+      const rows = filteredLogs(raw, range)
       if (!first) {
         first = rows
         continue
@@ -94,26 +113,20 @@ async function verifiedApprovals(
       const identity = (l: (typeof rows)[number]) =>
         [l.blockNumber, l.logIndex, l.transactionHash, ...l.topics, l.data].join(':').toLowerCase()
       check(
-        rows.length === first.length &&
-          rows.every((row, j) => identity(row) === identity(prior[j]!)),
+        rows.length === prior.length &&
+          rows.every((row, i) => identity(row) === identity(prior[i]!)),
         'V2 全局授权日志来源不一致，请暂停升级。',
       )
-      logs.push(...rows)
-      return
+      return rows
     }
-    throw new UpgradeError('无法从两个来源核对 V2 全局授权，请稍后重试或更换钱包节点。')
+    if (!pending.length) break
   }
-  if (!prefix && block.number - BigInt(filter.fromBlock) > 32n) {
-    const end = block.number - 32n
-    const historical = blockOf(await rpc('eth_getBlockByNumber', [toHex(end), false]))
-    check(historical.number === end, 'V2 授权历史区块不一致。')
-    await compare({ ...filter, toBlock: historical.tag }, historical, false)
-    anchor = historical
-  }
-  const fromBlock = anchor ? toHex(BigInt(anchor.tag) + 1n) : filter.fromBlock
-  await compare({ ...filter, fromBlock }, block, true)
-  return logs
+  const detail = [...failures].map(([name, reason]) => name + ' ' + reason).join('；')
+  throw new UpgradeError(
+    `无法从两个来源核对 V2 全局授权（近期 ${BigInt(range.fromBlock)}–${BigInt(range.toBlock)}）。${detail}`,
+  )
 }
+
 // Keep complete, block-anchored results so signing only needs the new suffix.
 // Only V2 approvals require corroboration when the wallet supports full history.
 export function preferredLogs(s: Snapshot, cache: HistoryCache = newHistoryCache()): GetLogs {
@@ -124,6 +137,7 @@ export function preferredLogs(s: Snapshot, cache: HistoryCache = newHistoryCache
     signal?.throwIfAborted()
     const from = BigInt(filter.fromBlock)
     check(filter.toBlock === block.tag && from <= block.number, '日志查询区块与预览不一致。')
+    if (filter.address === contracts.v2) return verifiedApprovals(s, filter)
     const id = JSON.stringify([filter.address, filter.topics, filter.fromBlock])
     const short = block.number - from <= 32n
     const save = (raw: unknown) => {
@@ -145,8 +159,6 @@ export function preferredLogs(s: Snapshot, cache: HistoryCache = newHistoryCache
       }
       if (!prefix) cache.prefixes.delete(id)
     }
-
-    if (filter.address === contracts.v2) return save(await verifiedApprovals(s, filter, prefix))
 
     let walletFailed = false
     if (!prefix && (short || !cache.walletHistoryUnavailable)) {
