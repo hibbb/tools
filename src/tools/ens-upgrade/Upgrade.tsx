@@ -997,6 +997,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
           {tracking && (
             <section>
               <h2
+                aria-live="polite"
                 className="status-text"
                 data-tone={
                   tracking.status === 'failed'
@@ -1006,18 +1007,21 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                       : 'warning'
                 }
               >
+                {tracking.status === 'waiting' && tracking.session.hash && (
+                  <span className={styles.spinner} aria-hidden="true" />
+                )}
                 {tracking.status === 'waiting'
                   ? tracking.session.hash
                     ? '等待链上核验'
                     : '等待钱包确认'
                   : included
-                    ? '已收录 · 等待最终确认'
+                    ? '已迁移至 ENSv2'
                     : done
                       ? prepared
                         ? tracking.restored
                           ? '已恢复解析器部署进度'
                           : '解析器已准备，名称仍在 V1'
-                        : '升级成功 · ENSv2'
+                        : '迁移已完成 · 主网已最终确认'
                       : tracking.status === 'failed'
                         ? '交易已回退'
                         : '交易结果待核实'}
@@ -1077,7 +1081,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                 <>
                   {included ? (
                     <p className="status-note" data-tone="warning">
-                      迁移结果已核验，尚未取得主网最终确认。请稍后重新核验，勿重复发送。
+                      迁移结果已核验，主网最终确认状态尚未核实。请稍后点击「重新核验」，无需再次发送交易。
                     </p>
                   ) : (
                     <Notice
