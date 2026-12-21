@@ -32,9 +32,9 @@ declare global {
     readerTest: { calls: string[]; mode: string; change: () => void }
   }
 }
-async function openReader(page: Page, tool: string) {
+async function openReader(page: Page, tool: 'gas' | 'ens') {
   await page.addInitScript(
-    ({ one, forward, reverse, feed, round }) => {
+    ({ forward, reverse, feed, round }) => {
       const events = new Map<string, Set<() => void>>()
       const mock: Window['readerTest'] = {
         mode: '',
@@ -53,6 +53,8 @@ async function openReader(page: Page, tool: string) {
           },
           async request({ method, params }: { method: string; params: unknown[] }) {
             mock.calls.push(method)
+            if (mock.mode === 'pending' && method === 'eth_chainId')
+              return new Promise((resolve) => setTimeout(() => resolve('0x1'), 500))
             if (method === 'eth_chainId') return mock.mode === 'wrong' ? '0x2' : '0x1'
             if (method === 'eth_getBlockByNumber')
               return {
@@ -68,12 +70,6 @@ async function openReader(page: Page, tool: string) {
                 reward: [['0x0', '0x3b9aca00', '0x77359400']],
               }
             if (params[1] !== '0x1a00000') throw Error('Block required')
-            if (method === 'eth_getBalance') {
-              if (mock.mode === 'pending')
-                return new Promise((resolve) => setTimeout(() => resolve('0x1234'), 500))
-              if (params[0] === one) return '0xde0b6b3a7640000'
-              throw Error('PRIVATE')
-            }
             if (method === 'eth_call') {
               const { to, data } = params[0] as { to: string; data: string }
               if (to === feed) {
@@ -83,18 +79,16 @@ async function openReader(page: Page, tool: string) {
               }
               if (data.startsWith('0xb7d6ca64')) return reverse
               if (data.startsWith('0xa1472844')) return forward
-              if (data === '0x313ce567') return '0x' + '6'.padStart(64, '0')
-              if (data.startsWith('0x70a08231')) return '0x' + 'f4241'.padStart(64, '0')
             }
             throw Error('Unexpected RPC call')
           },
         },
       })
     },
-    { one, forward, reverse, feed, round: priceRound() },
+    { forward, reverse, feed, round: priceRound() },
   )
-  await page.goto(tool ? '/#/' + tool : '/')
-  if (tool === 'gas' || tool === 'ens') await button(page, '钱包节点').click()
+  await page.goto('/#/' + tool)
+  await button(page, '钱包节点').click()
   await button(page, '选择钱包节点').click()
   await page.getByRole('button', { name: /浏览器默认钱包/ }).click()
   expect(await page.evaluate(() => window.readerTest.calls)).toEqual([])
@@ -109,40 +103,9 @@ test.afterEach(async ({ page }) => {
   const methods = await page.evaluate(() => window.readerTest?.calls ?? [])
   expect(
     methods.every((m) =>
-      [
-        'eth_chainId',
-        'eth_getBlockByNumber',
-        'eth_feeHistory',
-        'eth_getBalance',
-        'eth_call',
-      ].includes(m),
+      ['eth_chainId', 'eth_getBlockByNumber', 'eth_feeHistory', 'eth_call'].includes(m),
     ),
   ).toBe(true)
-})
-test('CREATE2 标准向量、切换哈希和输入失效', async ({ page }) => {
-  await page.goto('/#/create2')
-  await button(page, '载入标准示例').click()
-  const result = page.getByText('0x4D1A2e2bB4F88F0250f26Ffff098B0b30B26BF38', { exact: true })
-  await expect(result).toBeVisible()
-  await button(page, 'Init Code Hash').click()
-  await expect(result).toBeVisible()
-  await box(page, 'Salt').fill('-1')
-  await expect(page.getByRole('alert')).toBeVisible()
-  await expect(button(page, '复制预测地址')).toHaveCount(0)
-})
-test('Merkle 树切换叶子、验证和篡改证明', async ({ page }) => {
-  await page.goto('/#/merkle')
-  await button(page, '载入示例').click()
-  await button(page, '生成 Merkle Tree').click()
-  await expect(page.getByText(/^0x8a85cf898/)).toBeVisible()
-  await page.getByRole('combobox').selectOption('1')
-  await button(page, '带入验证 →').click()
-  await expect(page.getByText('验证通过')).toBeVisible()
-  await box(page, 'Proof').fill('[]')
-  await expect(page.getByText(/验证失败/)).toBeVisible()
-  await button(page, '生成树').click()
-  await button(page, '清空').click()
-  await expect(button(page, '复制完整 JSON')).toHaveCount(0)
 })
 test('Gas 估算和网络切换清除报价', async ({ page }) => {
   await openReader(page, 'gas')
@@ -159,30 +122,15 @@ test('Gas 估算和网络切换清除报价', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('重新选择')
   await expect(button(page, '复制预估费用 · ETH')).toHaveCount(0)
 })
-test('批量查询去重、局部失败与 ERC-20 精度', async ({ page }) => {
-  await openReader(page, 'balances')
-  await box(page, '账户地址').fill([one, zeroAddress, one].join('\n'))
-  await button(page, '查询余额').click()
-  await expect(page.getByText('查询成功 1 / 2')).toBeVisible()
-  await expect(page.getByText('1 ETH', { exact: true })).toBeVisible()
-  await button(page, 'ERC-20').click()
-  await expect(button(page, '复制当前列表')).toHaveCount(0)
-  await box(page, '代币合约地址').fill(one)
-  await button(page, '查询余额').click()
-  await expect(page.getByText('2.000002', { exact: true })).toBeVisible()
-  await button(page, '清空').click()
-  await expect(button(page, '复制当前列表')).toHaveCount(0)
-})
 test('取消查询与错误链保护', async ({ page }) => {
-  await openReader(page, 'balances')
-  await box(page, '账户地址').fill(one)
+  await openReader(page, 'gas')
   await page.evaluate(() => (window.readerTest.mode = 'pending'))
-  await button(page, '查询余额').click()
+  await button(page, '刷新 Gas').click()
   await button(page, '查询中 · 取消').click()
   await page.evaluate(() => (window.readerTest.mode = 'wrong'))
-  await button(page, '查询余额').click()
+  await button(page, '刷新 Gas').click()
   await expect(page.getByRole('alert')).toContainText('Ethereum 主网')
-  await expect(button(page, '复制当前列表')).toHaveCount(0)
+  await expect(button(page, '复制预估费用 · ETH')).toHaveCount(0)
 })
 test('ENS 正向和反向一致性检查', async ({ page }) => {
   await openReader(page, 'ens')
@@ -407,4 +355,19 @@ test('行情失败保留 ETH，自动刷新保留手动价格，可切回链上�
   await button(page, '恢复 Chainlink').click()
   await expect(page.getByText('ETH/USD · $2000', { exact: true })).toBeVisible()
   await expect(page.getByText('≈ $0.40 USD', { exact: true })).toBeVisible()
+})
+
+test('失效书签首次访问和首页内切换均回到默认路径', async ({ page }) => {
+  for (const path of ['obsolete', 'unknown']) {
+    await page.goto('/#/' + path)
+    await expect(page).toHaveURL(/#\/gas$/)
+    await expect(page.locator('main h1')).toHaveText('Gas Tracker')
+  }
+  await expect(page.locator('nav .nav-title')).toHaveText([
+    '链上查询',
+    '钱包与账户',
+    '数据转换',
+    '链上交互',
+  ])
+  await expect(page.locator('nav a')).toHaveCount(11)
 })

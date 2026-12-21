@@ -12,10 +12,7 @@ import {
 import { createRoot } from 'react-dom/client'
 import {
   ArrowUpCircle,
-  Factory,
-  TreePine,
   Fuel,
-  ListChecks,
   AtSign,
   Clock3,
   Scaling,
@@ -39,7 +36,6 @@ const shortNames: Partial<Record<string, string>> = {
   'ethereum-wallet': 'Test wallet',
   'type-converter': 'Type converter',
   timestamp: 'Timestamp',
-  create2: 'CREATE2',
   hash: 'Hash',
   abi: 'ABI codec',
 }
@@ -50,13 +46,6 @@ const tools = [
     title: 'Gas Tracker',
     icon: Fuel,
     Page: lazy(() => import('../tools/gas/Gas')),
-  },
-  {
-    group: '链上查询',
-    id: 'balances',
-    title: '批量余额查询',
-    icon: ListChecks,
-    Page: lazy(() => import('../tools/balances/Balances')),
   },
   {
     group: '链上查询',
@@ -108,25 +97,11 @@ const tools = [
     Page: lazy(() => import('../tools/hash/Hash')),
   },
   {
-    group: '合约开发',
+    group: '数据转换',
     id: 'abi',
     title: 'ABI 编解码',
     icon: Braces,
     Page: lazy(() => import('../tools/abi/Abi')),
-  },
-  {
-    group: '合约开发',
-    id: 'create2',
-    title: 'CREATE2 地址计算器',
-    icon: Factory,
-    Page: lazy(() => import('../tools/create2/Create2')),
-  },
-  {
-    group: '合约开发',
-    id: 'merkle',
-    title: 'Merkle Tree 工具',
-    icon: TreePine,
-    Page: lazy(() => import('../tools/merkle/Merkle')),
   },
   {
     group: '链上交互',
@@ -195,8 +170,9 @@ function App() {
     const path = '#/' + tool.id
     if (location.hash !== path) history.replaceState(null, '', path)
     const route = () => {
+      const next = currentTool()
       if (
-        currentTool() !== tool &&
+        next !== tool &&
         guarded &&
         !confirm(
           t(
@@ -209,9 +185,10 @@ function App() {
         history.replaceState(null, '', path)
         return
       }
-      if (currentTool() !== tool) setGuarded(false)
+      if (next !== tool) setGuarded(false)
+      else if (location.hash !== path) history.replaceState(null, '', path)
       window.scrollTo(0, 0)
-      setTool(currentTool())
+      setTool(next)
       setOpen(false)
     }
     window.addEventListener('hashchange', route)

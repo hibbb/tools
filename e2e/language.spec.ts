@@ -41,7 +41,7 @@ test('English tool pages and help fit a narrow screen', async ({ page }) => {
   const routes = await page
     .locator('nav a')
     .evaluateAll((links) => links.map((link) => link.getAttribute('href')!))
-  expect(routes.length).toBeGreaterThan(10)
+  expect(routes).toHaveLength(11)
   for (const route of routes) {
     await page.goto('/' + route)
     await expect(page.locator('nav [aria-current]')).toHaveAttribute('href', route)
@@ -95,33 +95,25 @@ test('English time zone choices and fixed offsets', async ({ page }) => {
   }
 })
 
-test('short navigation, byte counts and full leaf values', async ({ page }) => {
+test('navigation groups and byte counts', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 900 })
   await page.goto('/#/type-converter')
   await page.getByLabel('Input', { exact: true }).fill('0x41')
   await expect(page.getByText('1 byte', { exact: true })).toBeVisible()
-  expect(
-    await page
-      .locator('nav a')
-      .evaluateAll((links) => links.every((link) => link.clientHeight <= 40)),
-  ).toBe(true)
-  await page.getByRole('link', { name: 'Merkle tree' }).click()
-  await page.setViewportSize({ width: 360, height: 800 })
-  await page.getByText('Load example').click()
-  await page.getByText('Build Merkle tree', { exact: true }).click()
-  const select = page.getByLabel('Select leaf')
-  await select.selectOption('1')
-  await expect(select.locator('option:checked')).toHaveText('#2 · 0x0000…0002 · 200')
-  await expect(
-    page.getByText('0x' + '2'.padStart(40, '0') + ', 200', { exact: true }),
-  ).toBeVisible()
+  await expect(page.locator('nav .nav-title')).toHaveText([
+    'On-chain data',
+    'Wallets & accounts',
+    'Conversions',
+    'Transactions',
+  ])
+  const abi = page.locator('nav a[href="#/abi"]')
+  await expect(abi).toHaveText('ABI codec')
+  await expect(abi.locator('xpath=preceding-sibling::div[1]')).toHaveText('Conversions')
+  await abi.click()
+  await expect(page.locator('main h1')).toHaveText('ABI encoder / decoder')
 })
 
 test('English counts, UTC copy label and transaction fee warnings', async ({ page }) => {
-  await page.goto('/#/balances')
-  const account = '0x' + '1'.repeat(40)
-  await page.locator('main textarea').fill(account + '\n' + account)
-  await expect(page.getByText('1 address · 1 duplicate removed')).toBeVisible()
   await page.goto('/#/hash')
   await page.locator('main textarea').fill('A')
   await expect(page.getByText('1 byte', { exact: true })).toBeVisible()

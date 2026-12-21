@@ -2,7 +2,6 @@ import { expect, test, vi } from 'vitest'
 import { encodeAbiParameters, zeroAddress } from 'viem'
 import { blockOf, quantity, readonlyRpc, snapshot } from './read'
 import { prices, readFees } from '../tools/gas/fees'
-import { balances, owners } from '../tools/balances/query'
 import { target, resolve } from '../tools/ens/resolve'
 const block = {
   number: '0x1a00000',
@@ -50,36 +49,6 @@ test('fee percentiles and fallback reject inconsistent data', async () => {
     signal,
   )
   expect(fallback.tips).toEqual([1n])
-})
-test('balances keep precision, pin the block, and preserve partial failures', async () => {
-  const { list, duplicates } = owners([zeroAddress, zeroAddress, '0x' + '1'.repeat(40)].join(','))
-  expect(duplicates).toBe(1)
-  const calls: unknown[][] = []
-  const result = await balances(list)(
-    async (_, params = []) => {
-      calls.push(params)
-      return params[0] === zeroAddress ? '0x20000000000001' : null
-    },
-    head,
-    signal,
-  )
-  expect(calls.every((row) => row[1] === block.number)).toBe(true)
-  expect(result.sum).toBe(9007199254740993n)
-  expect(result.failed).toBe(1)
-  expect(result.rows[1]?.amount).toBeUndefined()
-  expect(() => owners(zeroAddress + ',invalid')).toThrow()
-})
-test('missing ERC-20 decimals never defaults to 18', async () => {
-  const result = await balances([zeroAddress], '0x1111111111111111111111111111111111111111')(
-    async (_, params) => {
-      const data = (params?.[0] as { data: string }).data
-      return data === '0x313ce567' ? '0x' : '0x' + '0'.repeat(63) + '1'
-    },
-    head,
-    signal,
-  )
-  expect(result.decimals).toBeUndefined()
-  expect(result.sum).toBe(1n)
 })
 test('ENS normalization and reverse mismatch', async () => {
   expect(target('VITALIK.eth').name).toBe('vitalik.eth')

@@ -6,7 +6,6 @@ const allowed = new Set([
   'eth_chainId',
   'eth_getBlockByNumber',
   'eth_call',
-  'eth_getBalance',
   'eth_feeHistory',
   'eth_gasPrice',
   'eth_maxPriorityFeePerGas',
