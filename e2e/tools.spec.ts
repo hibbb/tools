@@ -81,6 +81,22 @@ test('24 词和 20 个账户，清空后不能恢复秘密', async ({ page }) =>
   await expect(button(page, '查看助记词')).toHaveCount(0)
 })
 
+test('来源和目标类型的箭头位于各自下拉框右侧内部', async ({ page }) => {
+  await page.goto('/#/type-converter')
+  for (const width of [1360, 360]) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const name of ['来源类型', '目标类型']) {
+      const select = page.getByRole('combobox', { name })
+      await select.focus()
+      const box = (await select.boundingBox())!
+      const arrow = (await select.locator('+ svg').boundingBox())!
+      expect(arrow.x).toBeGreaterThan(box.x + box.width / 2)
+      expect(arrow.x + arrow.width).toBeLessThan(box.x + box.width)
+      expect(arrow.y + arrow.height / 2).toBeCloseTo(box.y + box.height / 2, 0)
+    }
+  }
+})
+
 test('转换器只加载必要资源，精确转换并处理无效输入', async ({ page }) => {
   const requests: string[] = []
   page.on('request', (r) => requests.push(r.url()))

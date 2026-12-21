@@ -353,6 +353,7 @@ dialog::backdrop {
   margin-bottom: 9px;
 }
 .select {
+  display: block;
   position: relative;
 }
 .select select {
@@ -366,7 +367,8 @@ dialog::backdrop {
 .select svg {
   position: absolute;
   pointer-events: none;
-  top: 12px;
+  top: 50%;
+  transform: translateY(-50%);
   right: 12px;
 }
 .copy {
