@@ -201,3 +201,27 @@ test('延迟写入结束时，旧结果的复制反馈不会出现在新结果�
   await page.evaluate(() => window.dispatchEvent(new Event('finishCopy')))
   await expect(page.getByRole('status')).toHaveText('已复制')
 })
+
+test('本地 WOFF2 字体覆盖常用字重，只有带哈希的字体使用长期缓存', async ({ page }) => {
+  const fonts: string[] = []
+  page.on('response', (response) => {
+    if (response.request().resourceType() === 'font') fonts.push(response.url())
+  })
+  const home = await page.goto('/#/units')
+  expect(home?.headers()['cache-control']).not.toContain('immutable')
+  await page.waitForSelector('h1')
+  const loaded = await page.evaluate(async () => {
+    const weights = ['400', '500', '600', '700'].map((weight) => weight + ' 16px Quicksand')
+    weights.push('400 16px "DM Mono"', '500 16px "DM Mono"')
+    const faces = await Promise.all(weights.map((font) => document.fonts.load(font, '0xETH')))
+    return faces.every(([face]) => face?.status === 'loaded')
+  })
+  expect(loaded).toBe(true)
+  expect(new Set(fonts).size).toBe(3)
+  for (const url of new Set(fonts)) {
+    expect(new URL(url).origin).toBe(new URL(page.url()).origin)
+    expect(url).toMatch(/-[\w-]+\.woff2$/)
+    const response = await page.request.head(url)
+    expect(response.headers()['cache-control']).toContain('max-age=31536000, immutable')
+  }
+})
