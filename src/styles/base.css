@@ -260,6 +260,10 @@ nav a {
 .brand img {
   width: 30px;
 }
+.brand .language {
+  margin-left: auto;
+  color: var(--muted);
+}
 .brand .menu {
   display: none;
 }
@@ -448,7 +452,6 @@ dialog::backdrop {
   }
   .brand .menu {
     display: flex;
-    margin-left: auto;
   }
   .privacy,
   nav {

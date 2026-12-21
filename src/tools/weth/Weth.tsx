@@ -1,3 +1,4 @@
+import { useText } from '../../ui/language'
 import { useEffect, useState } from 'react'
 import { ArrowDownUp, Check, ExternalLink, LoaderCircle, RefreshCw, Unplug } from 'lucide-react'
 import { formatEther } from 'viem'
@@ -52,6 +53,8 @@ const statusText = {
   unknown: '交易回执与预期不符。请先在区块浏览器核实，切勿重复提交。',
 }
 export default function Weth({ onSession }: { onSession: (active: boolean) => void }) {
+  const t = useText()
+
   const [initial] = useState(() => wethSessions.read())
   const [direction, setDirection] = useState<Direction>(initial?.payload.direction ?? 'wrap')
   const [input, setInput] = useState(initial ? formatEther(initial.payload.amount) : '')
@@ -107,40 +110,44 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
   return (
     <>
       <Header
-        title="ETH 包装与解包"
-        subtitle="在 Ethereum 主网上，按 1 : 1 将 ETH 与 WETH 相互转换。"
+        title={t('ETH 包装与解包')}
+        subtitle={t('在 Ethereum 主网上，按 1 : 1 将 ETH 与 WETH 相互转换。')}
       >
         <p>
-          选择可信的浏览器钱包并切换至 Ethereum
-          主网。更换钱包前请先断开。连接后，账户、余额和交易请求由钱包及其 RPC
-          节点处理。断开仅结束本页连接。
+          {t(
+            '选择可信的浏览器钱包并切换至 Ethereum 主网。更换钱包前请先断开。连接后，账户、余额和交易请求由钱包及其 RPC 节点处理。断开仅结束本页连接。',
+          )}
         </p>
         <p>
-          包装调用 deposit() 并附带 ETH，解包调用 withdraw(uint256) 且附带 0
-          ETH。两种操作都由当前账户接收，无需代币授权。
+          {t(
+            '包装调用 deposit() 并附带 ETH，解包调用 withdraw(uint256) 且附带 0 ETH。两种操作都由当前账户接收，无需代币授权。',
+          )}
         </p>
         <p>
-          预览有效期 {transactionPreviewMinutes} 分钟。预估最高网络费超过 0.01 ETH
-          时，本工具会停止提交。两种操作都需要 ETH
-          支付网络费。核对钱包中的网络、账户、合约、金额及费用，若出现授权、其他地址或不符的请求，请拒绝。
+          {t('预览有效期')} {transactionPreviewMinutes}{' '}
+          {t(
+            '分钟。预估最高网络费超过 0.01 ETH 时，本工具会停止提交。两种操作都需要 ETH 支付网络费。核对钱包中的网络、账户、合约、金额及费用，若出现授权、其他地址或不符的请求，请拒绝。',
+          )}
         </p>
         <p>
-          请勿使用测试钱包或输入助记词、私钥。已发出的交易不会因关闭页面而取消。公开交易进度保存在本机，返回后可以重新核验。
+          {t(
+            '请勿使用测试钱包或输入助记词、私钥。已发出的交易不会因关闭页面而取消。公开交易进度保存在本机，返回后可以重新核验。',
+          )}
         </p>
       </Header>
       <div className={css.panel}>
         <div className="row">
           <h2>
             <span className={css.dot} />
-            Ethereum 主网
+            {t('Ethereum 主网')}
           </h2>
           {connection ? (
             <div className={css.actions}>
               <button
                 className="icon"
                 disabled={locked}
-                aria-label="刷新余额"
-                title="刷新余额"
+                aria-label={t('刷新余额')}
+                title={t('刷新余额')}
                 onClick={refresh}
               >
                 <RefreshCw />
@@ -151,7 +158,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
                 onClick={disconnect}
               >
                 <Unplug />
-                断开
+                {t('断开')}
               </button>
             </div>
           ) : (
@@ -164,15 +171,15 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
               <bdi>{connection.name}</bdi>
               <code>{connection.account}</code>
             </div>
-            <CopyButton label="复制账户" compact value={connection.account} />
+            <CopyButton label={t('复制账户')} compact value={connection.account} />
           </div>
         )}
         <fieldset className={css.pair} disabled={locked || !!review}>
           <div className={css.asset}>
             <div className="row">
-              <label htmlFor="weth-input">支付</label>
+              <label htmlFor="weth-input">{t('支付')}</label>
               <span>
-                余额 {balance(wrap ? eth : weth)}
+                {t('余额')} {balance(wrap ? eth : weth)}
                 {!wrap && !!weth && (
                   <button
                     className="quiet"
@@ -181,7 +188,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
                       setInput(formatEther(weth))
                     }}
                   >
-                    全部
+                    {t('全部')}
                   </button>
                 )}
               </span>
@@ -204,8 +211,8 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
           </div>
           <button
             className={css.flip}
-            aria-label="切换包装与解包"
-            title="切换包装与解包"
+            aria-label={t('切换包装与解包')}
+            title={t('切换包装与解包')}
             onClick={() => {
               edit()
               setDirection(wrap ? 'unwrap' : 'wrap')
@@ -216,8 +223,10 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
           </button>
           <div className={css.asset}>
             <div className="row">
-              <span>收到</span>
-              <span>余额 {balance(wrap ? weth : eth)}</span>
+              <span>{t('收到')}</span>
+              <span>
+                {t('余额')} {balance(wrap ? weth : eth)}
+              </span>
             </div>
             <div className={css.amount}>
               <output>{amount ? formatEther(amount) : '0.0'}</output>
@@ -226,34 +235,34 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
           </div>
         </fieldset>
         <div className={css.info}>
-          <span>WETH9 合约</span>
+          <span>{t('WETH9 合约')}</span>
           <ContractLink />
-          <span>调用方法</span>
+          <span>{t('调用方法')}</span>
           <code>{wrap ? 'deposit()' : 'withdraw(uint256)'}</code>
           {review && (
             <>
-              <span>收款账户</span>
+              <span>{t('收款账户')}</span>
               <code>{review.account}</code>
-              <span>转换金额</span>
+              <span>{t('转换金额')}</span>
               <code>
                 {formatEther(review.amount)} {from} → {formatEther(review.amount)} {to}
               </code>
-              <span>附带 ETH</span>
+              <span>{t('附带 ETH')}</span>
               <code>{wrap ? formatEther(review.amount) : '0'} ETH</code>
-              <span>预估最高网络费</span>
+              <span>{t('预估最高网络费')}</span>
               <code>{formatEther(review.gas * review.fee)} ETH</code>
             </>
           )}
         </div>
         <p className={css.note}>
           {review
-            ? `请核对钱包中的交易详情与费用。预览有效期 ${transactionPreviewMinutes} 分钟。`
-            : '使用真实主网资产，网络费以 ETH 支付。无需代币授权。'}
+            ? t(`请核对钱包中的交易详情与费用。预览有效期 ${transactionPreviewMinutes} 分钟。`)
+            : t('使用真实主网资产，网络费以 ETH 支付。无需代币授权。')}
         </p>
-        {(invalid || error) && <div role="alert">{invalid || error}</div>}
+        {(invalid || error) && <div role="alert">{t(invalid || error)}</div>}
         {uncertain && (
           <div role="alert" data-tone="warning">
-            无法确认交易是否已发送。请先检查钱包与链上记录，切勿重复提交。
+            {t('无法确认交易是否已发送。请先检查钱包与链上记录，切勿重复提交。')}
           </div>
         )}
         {tracking && (
@@ -270,14 +279,14 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
           >
             {tracking.status === 'success' && <Check />}{' '}
             {tracking.status === 'pending' && !tracking.session.hash
-              ? '等待钱包确认。'
-              : statusText[tracking.status]}
+              ? t('等待钱包确认。')
+              : t(statusText[tracking.status])}
             {tracking.session.hash && <TransactionHash hash={tracking.session.hash} />}
             {(tracking.status === 'paused' || tracking.status === 'unknown') && (
               <>
                 {!tracking.session.hash && (
                   <label>
-                    钱包中的交易哈希
+                    {t('钱包中的交易哈希')}
                     <input
                       value={manualHash}
                       onChange={(e) => setManualHash(e.target.value)}
@@ -288,9 +297,9 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
                 )}
                 {tracking.session.hash && (
                   <details>
-                    <summary>更换交易哈希（交易被替换时）</summary>
+                    <summary>{t('更换交易哈希（交易被替换时）')}</summary>
                     <label>
-                      钱包中的新交易哈希
+                      {t('钱包中的新交易哈希')}
                       <input
                         value={manualHash}
                         onChange={(e) => setManualHash(e.target.value)}
@@ -301,7 +310,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
                 )}
                 {!connection ? (
                   <>
-                    <p>已恢复本地交易进度，请连接原账户。</p>
+                    <p>{t('已恢复本地交易进度，请连接原账户。')}</p>
                     <WalletPicker disabled={!!activity} onSelect={connect} />
                   </>
                 ) : (
@@ -314,7 +323,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
                     onClick={() => resume(manualHash)}
                   >
                     <RefreshCw />
-                    重新查询
+                    {t('重新查询')}
                   </button>
                 )}
                 <button
@@ -323,7 +332,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
                   disabled={!!activity}
                   onClick={discardProgress}
                 >
-                  清除本地进度
+                  {t('清除本地进度')}
                 </button>
               </>
             )}
@@ -333,7 +342,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
           <div className={css.actions}>
             {review && (
               <button className="border" disabled={locked} onClick={edit}>
-                返回
+                {t('返回')}
               </button>
             )}
             {!connection && !activity ? (
@@ -346,7 +355,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
                 disabled={locked || (!!connection && !amount)}
               >
                 {activity ? <LoaderCircle className={css.spin} /> : null}
-                {label}
+                {t(label)}
               </button>
             )}
           </div>

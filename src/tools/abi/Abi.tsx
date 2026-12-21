@@ -1,3 +1,4 @@
+import { useText } from '../../ui/language'
 import { useMemo, useRef, useState } from 'react'
 import { Header, Select } from '../../ui/Controls'
 import { css, Modes, Notice, Result, Workbench } from '../../ui/Workbench'
@@ -14,6 +15,8 @@ const defaults = {
 const labels = { function: '函数签名', params: '参数类型', event: '事件签名', json: 'JSON ABI' }
 
 function Values({ def, initial }: { def?: Definition; initial: string }) {
+  const t = useText()
+
   const [action, setAction] = useState<'encode' | 'decode'>('encode')
   const [values, setValues] = useState(initial)
   const [data, setData] = useState('')
@@ -41,7 +44,7 @@ function Values({ def, initial }: { def?: Definition; initial: string }) {
       <section>
         <div className="row">
           <Modes
-            label="操作"
+            label={t('操作')}
             options={[
               ['encode', '编码'],
               ['decode', '解码'],
@@ -56,33 +59,33 @@ function Values({ def, initial }: { def?: Definition; initial: string }) {
               setValues('')
             }}
           >
-            清空数据
+            {t('清空数据')}
           </button>
         </div>
         {encoding ? (
           <>
             <label>
-              参数值（JSON 数组）
+              {t('参数值（JSON 数组）')}
               <textarea
                 rows={3}
                 value={values}
                 spellCheck={false}
                 autoComplete="off"
-                placeholder="按签名顺序填写参数，无参数时填写 []"
+                placeholder={t('按签名顺序填写参数，无参数时填写 []')}
                 onChange={(e) => setValues(e.target.value)}
               />
             </label>
-            <p>大整数请加双引号。数组和元组按顺序嵌套，地址和字节串以 0x 开头。</p>
+            <p>{t('大整数请加双引号。数组和元组按顺序嵌套，地址和字节串以 0x 开头。')}</p>
           </>
         ) : (
           <label>
-            {fn ? 'Calldata' : 'ABI 数据'}
+            {fn ? 'Calldata' : t('ABI 数据')}
             <textarea
               value={data}
               spellCheck={false}
               rows={4}
               autoComplete="off"
-              placeholder={fn ? '0x…（包含函数选择器）' : '0x…（不含选择器）'}
+              placeholder={fn ? t('0x…（包含函数选择器）') : t('0x…（不含选择器）')}
               onChange={(e) => setData(e.target.value)}
             />
           </label>
@@ -97,16 +100,18 @@ function Values({ def, initial }: { def?: Definition; initial: string }) {
             <Result
               label="abi.encodePacked"
               value={output?.packed}
-              display={output && !output.packed ? '此类型组合暂不支持 Packed 编码' : undefined}
+              display={output && !output.packed ? t('此类型组合暂不支持 Packed 编码') : undefined}
             />
           </section>
           <p>
-            Packed 不保留完整的类型和长度信息，多个动态值可能产生相同结果。这里只解码标准 ABI 数据。
+            {t(
+              'Packed 不保留完整的类型和长度信息，多个动态值可能产生相同结果。这里只解码标准 ABI 数据。',
+            )}
           </p>
         </>
       ) : (
         <section className={css.results}>
-          <Result label="解码结果" value={decoded} />
+          <Result label={t('解码结果')} value={decoded} />
         </section>
       )}
     </>
@@ -114,6 +119,8 @@ function Values({ def, initial }: { def?: Definition; initial: string }) {
 }
 
 function Editor({ mode }: { mode: Mode }) {
+  const t = useText()
+
   const [source, setSource] = useState(defaults[mode])
   const [selected, setSelected] = useState('0')
   const [fileError, setFileError] = useState('')
@@ -152,7 +159,7 @@ function Editor({ mode }: { mode: Mode }) {
       <section>
         {mode === 'json' && (
           <label>
-            从文件导入
+            {t('从文件导入')}
             <input
               type="file"
               accept=".json,application/json"
@@ -165,12 +172,12 @@ function Editor({ mode }: { mode: Mode }) {
           </label>
         )}
         <label>
-          {labels[mode]}
+          {t(labels[mode])}
           <textarea
             rows={mode === 'json' ? 5 : 2}
             placeholder={
               mode === 'json'
-                ? '粘贴 ABI 数组、单个函数或事件、包含 abi 的 JSON 对象'
+                ? t('粘贴 ABI 数组、单个函数或事件、包含 abi 的 JSON 对象')
                 : defaults[mode]
             }
             spellCheck={false}
@@ -181,7 +188,7 @@ function Editor({ mode }: { mode: Mode }) {
         </label>
         {items && mode === 'json' && (
           <Select
-            name="函数或事件"
+            name={t('函数或事件')}
             options={items.map((item, i) => [String(i), item.kind + ' ' + item.signature])}
             value={selected}
             onChange={setSelected}
@@ -190,9 +197,9 @@ function Editor({ mode }: { mode: Mode }) {
         <Notice message={fileError || error} />
         {def && def.kind !== 'params' && (
           <div>
-            <Result label="标准签名" value={def.signature} />
+            <Result label={t('标准签名')} value={def.signature} />
             {def.anonymous ? (
-              <p>匿名事件没有签名主题。</p>
+              <p>{t('匿名事件没有签名主题。')}</p>
             ) : (
               <Result label={def.kind === 'event' ? 'Topic 0' : 'Selector'} value={def.selector} />
             )}
@@ -216,19 +223,26 @@ function Editor({ mode }: { mode: Mode }) {
   )
 }
 export default function Abi() {
+  const t = useText()
+
   const [mode, setMode] = useState<Mode>('function')
   return (
     <>
-      <Header title="ABI 编解码" subtitle="生成或解析合约调用数据，计算函数选择器和事件主题。">
+      <Header
+        title={t('ABI 编解码')}
+        subtitle={t('生成或解析合约调用数据，计算函数选择器和事件主题。')}
+      >
         <p>
-          函数调用包含前 4 字节选择器。要单独处理参数或返回值，选择「ABI
-          参数」并填写类型列表。解码时会重新编码核对原始字节。
+          {t(
+            '函数调用包含前 4 字节选择器。要单独处理参数或返回值，选择「ABI 参数」并填写类型列表。解码时会重新编码核对原始字节。',
+          )}
         </p>
         <p>
-          例如 (address,uint256)[] 表示元组数组。Packed 模式不支持元组、嵌套数组及 string、bytes
-          数组。事件主题只计算非匿名事件的签名哈希。
+          {t(
+            '例如 (address,uint256)[] 表示元组数组。Packed 模式不支持元组、嵌套数组及 string、bytes 数组。事件主题只计算非匿名事件的签名哈希。',
+          )}
         </p>
-        <p>切换编码和解码时会带入有效结果。所有操作均在浏览器完成，不发送交易。</p>
+        <p>{t('切换编码和解码时会带入有效结果。所有操作均在浏览器完成，不发送交易。')}</p>
       </Header>
       <Workbench>
         <Modes

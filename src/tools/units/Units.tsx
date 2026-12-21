@@ -1,3 +1,4 @@
+import { useText } from '../../ui/language'
 import { useState } from 'react'
 import { Eraser } from 'lucide-react'
 import { Header, CopyButton } from '../../ui/Controls'
@@ -5,6 +6,8 @@ import { css, Workbench, Modes, Result, Notice } from '../../ui/Workbench'
 import { gasFee, parseAmount, precision, showAmount, groupNumber } from './amount'
 
 function Gas() {
+  const t = useText()
+
   const [gas, setGas] = useState('21000')
   const [price, setPrice] = useState('1')
   let total: bigint | undefined, error
@@ -18,16 +21,16 @@ function Gas() {
       <section>
         <div className={css.bar}>
           <label>
-            Gas 用量
+            {t('Gas 用量')}
             <input inputMode="numeric" value={gas} onChange={(e) => setGas(e.target.value)} />
           </label>
           <label>
-            Gas 单价（Gwei）
+            {t('Gas 单价（Gwei）')}
             <input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
           </label>
         </div>
         <Notice message={error} />
-        <p>网络费 = Gas 用量 × 单价。使用 Gas Limit 和最高单价时，结果为费用上限。</p>
+        <p>{t('网络费 = Gas 用量 × 单价。使用 Gas Limit 和最高单价时，结果为费用上限。')}</p>
       </section>
       <section className={css.results}>
         {(
@@ -39,7 +42,7 @@ function Gas() {
         ).map(([name, d]) => (
           <Result
             key={name}
-            label={name}
+            label={t(name)}
             value={total === undefined ? undefined : showAmount(total, d)}
           />
         ))}
@@ -49,6 +52,8 @@ function Gas() {
 }
 
 function Amounts({ token }: { token: boolean }) {
+  const t = useText()
+
   const [digits, setDigits] = useState('18')
   const [source, setSource] = useState({ index: 0, value: '1' })
   const [group, setGroup] = useState(true)
@@ -89,10 +94,10 @@ function Amounts({ token }: { token: boolean }) {
         </div>
       )}
       <div className="row">
-        <h2>金额转换</h2>
+        <h2>{t('金额转换')}</h2>
         <button className="quiet" onClick={() => setSource({ index: 0, value: '' })}>
           <Eraser />
-          清空
+          {t('清空')}
         </button>
       </div>
       {names.map((name, i) => {
@@ -101,7 +106,7 @@ function Amounts({ token }: { token: boolean }) {
         return (
           <div key={name} className={css.field}>
             <div className="row">
-              <label htmlFor={'amount' + i}>{name}</label>
+              <label htmlFor={'amount' + i}>{t(name)}</label>
               {group && raw && raw.split('.')[0]!.length >= 4 && scale(i) !== 'hex' && (
                 <span className={css.chip}>{groupNumber(raw)}</span>
               )}
@@ -116,7 +121,7 @@ function Amounts({ token }: { token: boolean }) {
                 onChange={(e) => setSource({ index: i, value: e.target.value })}
               />
               {raw !== undefined ? (
-                <CopyButton compact label={'复制' + name} value={raw} />
+                <CopyButton compact label={t('复制' + name)} value={raw} />
               ) : (
                 <span />
               )}
@@ -128,20 +133,22 @@ function Amounts({ token }: { token: boolean }) {
       <div className="row">
         <label className={css.check}>
           <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} />
-          千分位预览
+          {t('千分位预览')}
         </label>
-        <p>复制完整数值，不带分隔符</p>
+        <p>{t('复制完整数值，不带分隔符')}</p>
       </div>
     </section>
   )
 }
 export default function Units() {
+  const t = useText()
+
   const [mode, setMode] = useState<'eth' | 'token' | 'gas'>('eth')
   return (
     <>
-      <Header title="Ethereum 单位转换" subtitle="编辑任意一行，即时换算其他单位。">
-        <p>1 ETH = 10⁹ Gwei = 10¹⁸ Wei。Hex 表示最小单位的十六进制整数。</p>
-        <p>Token 的 Decimals 请以合约为准。切换精度会保留最后编辑的字段，其他值随之更新。</p>
+      <Header title={t('Ethereum 单位转换')} subtitle={t('编辑任意一行，即时换算其他单位。')}>
+        <p>{t('1 ETH = 10⁹ Gwei = 10¹⁸ Wei。Hex 表示最小单位的十六进制整数。')}</p>
+        <p>{t('Token 的 Decimals 请以合约为准。切换精度会保留最后编辑的字段，其他值随之更新。')}</p>
       </Header>
       <Workbench>
         <Modes

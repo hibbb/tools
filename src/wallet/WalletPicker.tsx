@@ -1,3 +1,4 @@
+import { useText } from '../ui/language'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, RefreshCw, Wallet as WalletIcon, X } from 'lucide-react'
 import { discover, watchWallets } from './discovery'
@@ -31,6 +32,8 @@ export function WalletPicker({
   label?: string
   disabled?: boolean
 }) {
+  const t = useText()
+
   const dialog = useRef<HTMLDialogElement>(null)
   const [open, setOpen] = useState(false)
   const [choices, setChoices] = useState<WalletOption[]>([])
@@ -47,19 +50,19 @@ export function WalletPicker({
     <>
       <button className="primary" disabled={disabled} onClick={show} aria-haspopup="dialog">
         <WalletIcon />
-        {label}
+        {t(label)}
       </button>
       <dialog
         ref={dialog}
-        aria-label="选择钱包"
+        aria-label={t('选择钱包')}
         onClose={() => setOpen(false)}
         className={css.dialog}
       >
         <div className="row">
-          <h2>选择钱包</h2>
+          <h2>{t('选择钱包')}</h2>
           <button
             className="icon"
-            aria-label="关闭钱包选择"
+            aria-label={t('关闭钱包选择')}
             onClick={() => dialog.current?.close()}
           >
             <X />
@@ -86,14 +89,14 @@ export function WalletPicker({
             </button>
           ))}
           {!choices.length && (
-            <p role="alert">未检测到浏览器钱包。请启用钱包扩展或使用钱包内置浏览器。</p>
+            <p role="alert">{t('未检测到浏览器钱包。请启用钱包扩展或使用钱包内置浏览器。')}</p>
           )}
         </div>
         <div className="row">
-          <span className={css.note}>名称和图标由扩展提供，请核对钱包弹窗。</span>
+          <span className={css.note}>{t('名称和图标由扩展提供，请核对钱包弹窗。')}</span>
           <button className="quiet" onClick={discover}>
             <RefreshCw />
-            重新检测
+            {t('重新检测')}
           </button>
         </div>
       </dialog>

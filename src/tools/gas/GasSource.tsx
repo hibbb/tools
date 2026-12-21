@@ -1,3 +1,4 @@
+import { useLocale, useText } from '../../ui/language'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Mainnet } from '../../chain/Mainnet'
 import { css, Modes, Notice } from '../../ui/Workbench'
@@ -10,6 +11,9 @@ type Props = {
 type Quote = ReturnType<typeof publicFees>
 
 function PublicGas({ children, placeholder }: Props) {
+  const t = useText()
+  const locale = useLocale()
+
   const [attempt, setAttempt] = useState(0)
   const [auto, setAuto] = useState(false)
   const [quote, setQuote] = useState<Quote | 'expired' | null>()
@@ -79,17 +83,19 @@ function PublicGas({ children, placeholder }: Props) {
     <>
       <section>
         <div className="row">
-          <h2>Ethereum 主网 · PublicNode</h2>
+          <h2>{t('Ethereum 主网 · PublicNode')}</h2>
           <button className="primary" disabled={quote === undefined} onClick={refresh}>
-            {quote === undefined ? '查询中…' : '刷新 Gas'}
+            {quote === undefined ? t('查询中…') : t('刷新 Gas')}
           </button>
         </div>
         <p>
-          打开时自动查询一次。公共节点可见 IP，查询主网区块、费用和 Chainlink 参考价，无需钱包。
+          {t(
+            '打开时自动查询一次。公共节点可见 IP，查询主网区块、费用和 Chainlink 参考价，无需钱包。',
+          )}
         </p>
         <label className={css.check}>
-          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />每 15
-          秒刷新，后台暂停
+          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
+          {t('每 15 秒刷新，后台暂停')}
         </label>
         {quote === null && (
           <Notice message="公共节点查询失败或区块时间异常，请核对系统时间、刷新 Gas 或切换到钱包节点。" />
@@ -97,8 +103,10 @@ function PublicGas({ children, placeholder }: Props) {
         {quote === 'expired' && <Notice message="报价已超过 5 分钟，请刷新 Gas。" />}
         {quote && quote !== 'expired' && (
           <p>
-            区块 #{String(quote.number)} · 区块时间 {new Date(quote.timestamp).toLocaleString()}
-            （本地时间）
+            {t('区块 #')}
+            {String(quote.number)} {t('· 区块时间')}{' '}
+            {new Date(quote.timestamp).toLocaleString(locale)}
+            {t('（本地时间）')}
           </p>
         )}
       </section>
@@ -108,11 +116,13 @@ function PublicGas({ children, placeholder }: Props) {
 }
 
 export function GasSource(props: Props) {
+  const t = useText()
+
   const [source, setSource] = useState<'public' | 'wallet'>('public')
   return (
     <>
       <Modes
-        label="查询来源"
+        label={t('查询来源')}
         options={[
           ['public', '公共节点'],
           ['wallet', '钱包节点'],
@@ -123,7 +133,7 @@ export function GasSource(props: Props) {
       {source === 'public' ? (
         <PublicGas {...props} />
       ) : (
-        <Mainnet identity="gas" query={readFees} action="刷新 Gas" poll {...props} />
+        <Mainnet identity="gas" query={readFees} action={t('刷新 Gas')} poll {...props} />
       )}
     </>
   )

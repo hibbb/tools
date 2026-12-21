@@ -1,3 +1,4 @@
+import { useText } from './language'
 import { useLayoutEffect, useRef, useState, useEffect, type ReactNode } from 'react'
 import { Check, Copy, BookOpen, X, ChevronDown } from 'lucide-react'
 
@@ -10,19 +11,21 @@ export function Header({
   subtitle: string
   children: ReactNode
 }) {
+  const t = useText()
+
   const dialog = useRef<HTMLDialogElement>(null)
   return (
     <header>
       <h1>{title}</h1>
       <button className="quiet" onClick={() => dialog.current?.showModal()}>
         <BookOpen />
-        使用说明
+        {t('使用说明')}
       </button>
       <p>{subtitle}</p>
-      <dialog ref={dialog} aria-label="使用说明">
+      <dialog ref={dialog} aria-label={t('使用说明')}>
         <div className="row">
           <h2>{title}</h2>
-          <button className="icon" aria-label="关闭" onClick={() => dialog.current?.close()}>
+          <button className="icon" aria-label={t('关闭')} onClick={() => dialog.current?.close()}>
             <X />
           </button>
         </div>
@@ -34,13 +37,16 @@ export function Header({
 
 export function CopyButton({
   value,
-  label = '复制',
+  label,
   compact = false,
 }: {
   value: string
   label?: string
   compact?: boolean
 }) {
+  const t = useText()
+
+  const caption = label ?? t('复制')
   const [message, setMessage] = useState('')
   const revision = useRef(0)
   const [writing, setWriting] = useState(false)
@@ -76,18 +82,18 @@ export function CopyButton({
         className={compact ? 'icon' : 'quiet'}
         data-tone={message === '已复制' ? 'success' : undefined}
         disabled={writing}
-        title={label}
-        aria-label={label}
+        title={caption}
+        aria-label={caption}
         onClick={copy}
       >
         {message === '已复制' ? <Check /> : <Copy />}
-        {!compact && (message === '已复制' ? message : label)}
+        {!compact && (message === '已复制' ? t(message) : caption)}
       </button>
       <span
         role="status"
         data-tone={message === '已复制' ? 'success' : message ? 'danger' : undefined}
       >
-        {compact && message && message !== '已复制' ? '复制失败' : message}
+        {compact && message && message !== '已复制' ? t('复制失败') : t(message)}
       </span>
     </span>
   )

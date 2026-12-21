@@ -1,3 +1,4 @@
+import { useText } from '../../ui/language'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Header } from '../../ui/Controls'
 import { css, Modes, Notice, Result, Workbench } from '../../ui/Workbench'
@@ -27,6 +28,8 @@ function useFileHash(file?: File) {
   return state?.file === file ? state : undefined
 }
 export default function Hash() {
+  const t = useText()
+
   const [mode, setMode] = useState<InputMode>('utf8')
   const [input, setInput] = useState('')
   const [file, setFile] = useState<File>()
@@ -51,12 +54,13 @@ export default function Hash() {
   const match = values?.indexOf('0x' + check) ?? -1
   return (
     <>
-      <Header title="哈希计算" subtitle="对同一份数据计算四种哈希，或核对文件摘要。">
+      <Header title={t('哈希计算')} subtitle={t('对同一份数据计算四种哈希，或核对文件摘要。')}>
         <p>
-          Ethereum 常用 Keccak-256。它和 NIST SHA3-256 的填充规则不同，得到的摘要也不同。文本按
-          UTF-8 编码，保留空格及换行。
+          {t(
+            'Ethereum 常用 Keccak-256。它和 NIST SHA3-256 的填充规则不同，得到的摘要也不同。文本按 UTF-8 编码，保留空格及换行。',
+          )}
         </p>
-        <p>空输入会计算空字节串的哈希。文件在本地分块读取，不会上传。</p>
+        <p>{t('空输入会计算空字节串的哈希。文件在本地分块读取，不会上传。')}</p>
       </Header>
       <Workbench>
         <Modes
@@ -77,15 +81,15 @@ export default function Hash() {
         />
         <section>
           <div className="row">
-            <h2>{mode === 'file' ? '选择文件' : '输入数据'}</h2>
+            <h2>{mode === 'file' ? t('选择文件') : t('输入数据')}</h2>
             <span className={css.chip}>
-              {size === undefined ? '—' : size.toLocaleString() + ' 字节'}
+              {size === undefined ? '—' : t(size.toLocaleString() + ' 字节')}
             </span>
           </div>
           {mode === 'file' ? (
             <>
               <input
-                aria-label="选择文件"
+                aria-label={t('选择文件')}
                 type="file"
                 ref={fileInput}
                 onChange={(e) => setFile(e.target.files?.[0])}
@@ -93,8 +97,8 @@ export default function Hash() {
               {file && (
                 <div className="row">
                   <p>
-                    计算进度 ·{' '}
-                    {values ? '已完成' : error ? '计算中断' : (state?.progress ?? 0) + '%'}
+                    {t('计算进度 ·')}{' '}
+                    {values ? t('已完成') : error ? t('计算中断') : (state?.progress ?? 0) + '%'}
                   </p>
                   <button
                     className="quiet"
@@ -103,19 +107,23 @@ export default function Hash() {
                       setFile(undefined)
                     }}
                   >
-                    {values || error ? '移除' : '取消'}
+                    {values || error ? t('移除') : t('取消')}
                   </button>
                 </div>
               )}
             </>
           ) : (
             <textarea
-              aria-label="输入数据"
+              aria-label={t('输入数据')}
               rows={4}
               autoComplete="off"
               spellCheck={false}
               placeholder={
-                mode === 'utf8' ? '输入文本，例如 abc' : mode === 'hex' ? '0x616263' : '97, 98, 99'
+                mode === 'utf8'
+                  ? t('输入文本，例如 abc')
+                  : mode === 'hex'
+                    ? '0x616263'
+                    : '97, 98, 99'
               }
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -130,12 +138,12 @@ export default function Hash() {
         </section>
         <section>
           <label>
-            核对哈希
+            {t('核对哈希')}
             <input
               value={expected}
               spellCheck={false}
               autoComplete="off"
-              placeholder="粘贴预期摘要，自动匹配算法"
+              placeholder={t('粘贴预期摘要，自动匹配算法')}
               onChange={(e) => setExpected(e.target.value)}
             />
           </label>
@@ -146,10 +154,10 @@ export default function Hash() {
               data-tone={match === -1 ? 'danger' : 'success'}
             >
               {!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(check)
-                ? '请输入 40 或 64 位十六进制摘要。'
+                ? t('请输入 40 或 64 位十六进制摘要。')
                 : match === -1
-                  ? '没有匹配的摘要'
-                  : '匹配 ' + algorithms[match]}
+                  ? t('没有匹配的摘要')
+                  : t('匹配 ' + algorithms[match])}
             </p>
           )}
         </section>

@@ -13,7 +13,21 @@ function firefoxOptions() {
 export default defineConfig({
   testDir: 'e2e',
   workers: 3,
-  use: { baseURL: 'http://127.0.0.1:4173', trace: 'off', video: 'off', screenshot: 'off' },
+  use: {
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: 'http://127.0.0.1:4173',
+          localStorage: [{ name: 'tools:language', value: 'zh-CN' }],
+        },
+      ],
+    },
+    baseURL: 'http://127.0.0.1:4173',
+    trace: 'off',
+    video: 'off',
+    screenshot: 'off',
+  },
   webServer: {
     command: 'pnpm preview --host 127.0.0.1 --port 4173 --strictPort',
     url: 'http://127.0.0.1:4173',

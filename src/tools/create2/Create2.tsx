@@ -1,3 +1,4 @@
+import { useText } from '../../ui/language'
 import { useState } from 'react'
 import { zeroAddress } from 'viem'
 import { Header } from '../../ui/Controls'
@@ -6,6 +7,8 @@ import { attempt } from '../../chain/inputs'
 import { calculate } from './calculate'
 
 export default function Create2() {
+  const t = useText()
+
   const [factory, setFactory] = useState('')
   const [salt, setSalt] = useState('0')
   const [code, setCode] = useState('')
@@ -25,31 +28,36 @@ export default function Create2() {
   }
   return (
     <>
-      <Header title="CREATE2 地址计算器" subtitle="根据部署合约、Salt 和初始化代码预测合约地址。">
+      <Header
+        title={t('CREATE2 地址计算器')}
+        subtitle={t('根据部署合约、Salt 和初始化代码预测合约地址。')}
+      >
         <p>
-          使用执行 CREATE2 的合约地址。工厂如会转换 Salt，请填入最终值。Init Code 包含创建字节码和
-          ABI 编码的构造参数，空字节串填 0x。
+          {t(
+            '使用执行 CREATE2 的合约地址。工厂如会转换 Salt，请填入最终值。Init Code 包含创建字节码和 ABI 编码的构造参数，空字节串填 0x。',
+          )}
         </p>
         <p>
-          按 EIP-1014 拼接 0xff、部署合约地址、32 字节 Salt 和 Init Code 哈希。取 Keccak-256 的最后
-          20 字节作为地址。计算不会检查地址占用或部署是否可行。
+          {t(
+            '按 EIP-1014 拼接 0xff、部署合约地址、32 字节 Salt 和 Init Code 哈希。取 Keccak-256 的最后 20 字节作为地址。计算不会检查地址占用或部署是否可行。',
+          )}
         </p>
       </Header>
       <Workbench>
         <section>
           <div className="row">
-            <h2>部署参数</h2>
+            <h2>{t('部署参数')}</h2>
             <div>
               <button className="quiet" onClick={() => reset(true)}>
-                载入标准示例
+                {t('载入标准示例')}
               </button>
               <button className="quiet" onClick={() => reset(false)}>
-                清空
+                {t('清空')}
               </button>
             </div>
           </div>
           <label>
-            部署合约地址
+            {t('部署合约地址')}
             <input
               value={factory}
               placeholder="0x…"
@@ -61,7 +69,7 @@ export default function Create2() {
             Salt
             <input
               value={salt}
-              placeholder="十进制或 0x 十六进制，左补零到 32 字节"
+              placeholder={t('十进制或 0x 十六进制，左补零到 32 字节')}
               spellCheck={false}
               onChange={(e) => setSalt(e.target.value)}
             />
@@ -85,7 +93,7 @@ export default function Create2() {
             aria-label={mode === 'hash' ? 'Init Code Hash' : 'Init Code'}
             value={input}
             placeholder={
-              mode === 'hash' ? '0x…（32 字节 Keccak-256）' : '0x…（创建字节码含构造参数）'
+              mode === 'hash' ? t('0x…（32 字节 Keccak-256）') : t('0x…（创建字节码含构造参数）')
             }
             onChange={(e) => {
               if (mode === 'hash') {
@@ -100,10 +108,10 @@ export default function Create2() {
           <Notice message={error} />
         </section>
         <section className={css.results}>
-          <Result label="预测地址" value={value?.result} />
+          <Result label={t('预测地址')} value={value?.result} />
           <Result label="Salt · bytes32" value={value?.padded} />
           <Result label="Init Code Hash" value={value?.hash} />
-          <Result label="拼接值 · 85 字节" value={value?.preimage} />
+          <Result label={t('拼接值 · 85 字节')} value={value?.preimage} />
           <Result label="Keccak-256" value={value?.digest} />
         </section>
       </Workbench>

@@ -1,3 +1,4 @@
+import { useLocale, useText } from '../../ui/language'
 import { useEffect, useRef, useState } from 'react'
 import { formatEther, getAddress, zeroAddress, type Address, type Hex } from 'viem'
 import { Header, CopyButton } from '../../ui/Controls'
@@ -49,12 +50,16 @@ function OperatorWarning({
   onLeave?: () => void
   onRetry?: () => void
 }) {
+  const t = useText()
+
   if (!approvals.operators.length) return null
   return (
     <div className={styles.approvals}>
-      <h3>V2 全局授权 · Ethereum 主网 · 区块 {String(approvals.block)}</h3>
+      <h3>
+        {t('V2 全局授权 · Ethereum 主网 · 区块')} {String(approvals.block)}
+      </h3>
       <div className={styles.compact}>
-        <Result label="授权账户" value={approvals.owner} />
+        <Result label={t('授权账户')} value={approvals.owner} />
         <Result label="Registry" value={getAddress(approvals.registry)} />
         {approvals.operators.map((operator, i) => (
           <div key={operator}>
@@ -66,23 +71,25 @@ function OperatorWarning({
               onClick={onLeave}
               onAuxClick={onLeave}
             >
-              前往 Revoke.cash 核对并撤销此操作员授权 ↗
+              {t('前往 Revoke.cash 核对并撤销此操作员授权 ↗')}
             </a>
           </div>
         ))}
       </div>
       <p className="status-note" data-tone="danger">
-        这些操作员可在持有人权限范围内转移名称、更换解析器，影响该账户在此 Registry
-        持有的所有名称，包括本次迁移的名称。迁移不会撤销授权。
+        {t(
+          '这些操作员可在持有人权限范围内转移名称、更换解析器，影响该账户在此 Registry 持有的所有名称，包括本次迁移的名称。迁移不会撤销授权。',
+        )}
       </p>
       <p>
-        链接按操作员筛选，可能列出多个合约。请核对上方 Registry
-        完整地址，逐项撤销，等待上链后返回重新检查。
+        {t(
+          '链接按操作员筛选，可能列出多个合约。请核对上方 Registry 完整地址，逐项撤销，等待上链后返回重新检查。',
+        )}
       </p>
       {onRetry && (
         <div>
           <button className="quiet" onClick={onRetry}>
-            重新检查授权并预览
+            {t('重新检查授权并预览')}
           </button>
         </div>
       )}
@@ -103,8 +110,8 @@ function message(e: unknown) {
     ? e.message
     : '未能验证链上数据，请检查钱包节点后重试。'
 }
-function date(seconds: bigint) {
-  return new Date(Number(seconds) * 1000).toLocaleString('zh-CN', {
+function date(seconds: bigint, locale: string) {
+  return new Date(Number(seconds) * 1000).toLocaleString(locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -126,70 +133,84 @@ function AddressResult({
   address: Address
   empty?: string
 }) {
+  const t = useText()
   return address === zeroAddress ? (
-    <Result label={label} display={empty} />
+    <Result label={label} display={t(empty)} />
   ) : (
     <Result label={label} value={address} />
   )
 }
 
 function Details({ review }: { review: Review }) {
+  const t = useText()
+
   const { plan, fee, gas } = review
   const preparing = plan.action === 'prepare'
   return (
     <section>
       <div className={styles.summaryTitle}>
-        <h2>{preparing ? '部署解析器' : plan.prepared ? '迁移名称（第 2 笔）' : '迁移名称'}</h2>
+        <h2>
+          {preparing ? t('部署解析器') : plan.prepared ? t('迁移名称（第 2 笔）') : t('迁移名称')}
+        </h2>
         <span className={css.chip}>{plan.name.name}</span>
       </div>
       <div className={styles.compact}>
-        <Result label="迁移后所有者" value={plan.owner} />
+        <Result label={t('迁移后所有者')} value={plan.owner} />
         <Result
           tone={plan.destination !== plan.oldDestination ? 'warning' : undefined}
-          label="迁移后 ETH 地址"
-          display={addressSummary(plan.records, 60n)}
+          label={t('迁移后 ETH 地址')}
+          display={t(addressSummary(plan.records, 60n))}
           value={plan.destination === zeroAddress ? undefined : plan.destination}
         />
         {plan.records.length > 0 && <AddressChanges plan={plan} />}
         {plan.oldDestination !== plan.destination && (
-          <AddressResult label="原 ETH 地址" address={plan.oldDestination} empty="未设置或未核实" />
+          <AddressResult
+            label={t('原 ETH 地址')}
+            address={plan.oldDestination}
+            empty={t('未设置或未核实')}
+          />
         )}
         <AddressResult
-          label={preparing ? '预计解析器地址' : 'V2 解析器'}
+          label={preparing ? t('预计解析器地址') : t('V2 解析器')}
           address={plan.nextResolver}
-          empty="无"
+          empty={t('无')}
         />
         {!plan.approvals.operators.length && (
-          <Result label="V2 全局授权" display={`未发现有效授权 · 区块 ${plan.approvals.block}`} />
+          <Result
+            label={t('V2 全局授权')}
+            display={t(`未发现有效授权 · 区块 ${plan.approvals.block}`)}
+          />
         )}
-        <Result label="交易目标" value={plan.tx.to} />
-        {!preparing && <Result label="代币接收方" value={getAddress(contracts.receiver)} />}
-        <Result label="交易金额" display="0 ETH" />
-        <Result label="最高网络费" display={formatEther(gas * fee) + ' ETH'} />
+        <Result label={t('交易目标')} value={plan.tx.to} />
+        {!preparing && <Result label={t('代币接收方')} value={getAddress(contracts.receiver)} />}
+        <Result label={t('交易金额')} display="0 ETH" />
+        <Result label={t('最高网络费')} display={formatEther(gas * fee) + ' ETH'} />
       </div>
       {separateManager(plan) && (
         <p className="status-note" data-tone="warning">
-          原管理者权限将移除。
-          {plan.destination === plan.manager ? 'ETH 收款地址仍属于原管理者，请核对。' : ''}
+          {t('原管理者权限将移除。')}
+          {plan.destination === plan.manager ? t('ETH 收款地址仍属于原管理者，请核对。') : ''}
         </p>
       )}
       {plan.delegate && (
         <p className="status-text" data-tone="warning">
-          已核验 MetaMask EIP-7702 委托。若钱包要求授权新的委托，请取消。
+          {t('已核验 MetaMask EIP-7702 委托。若钱包要求授权新的委托，请取消。')}
         </p>
       )}
-      {plan.primary && <p>该名称是收款地址的主名称，迁移后将复核。</p>}
-      {plan.primary === undefined && <p>正向 ETH 地址已核对，反向主名称暂未核实。</p>}
+      {plan.primary && <p>{t('该名称是收款地址的主名称，迁移后将复核。')}</p>}
+      {plan.primary === undefined && <p>{t('正向 ETH 地址已核对，反向主名称暂未核实。')}</p>}
       <p className="status-note" data-tone="warning">
         {preparing
-          ? '本笔仅部署解析器，部署成功后再迁移。'
-          : '迁移不可逆，原 V1 代币进入 Graveyard。'}
-        {plan.choice.mode === 'discard' ? ' 所有原解析记录将被放弃。' : ''}
+          ? t('本笔仅部署解析器，部署成功后再迁移。')
+          : t('迁移不可逆，原 V1 代币进入 Graveyard。')}
+        {plan.choice.mode === 'discard' ? t(' 所有原解析记录将被放弃。') : ''}
       </p>
       {!!plan.records.length && (
         <>
-          <p>新解析器由当前持有人管理，日后转让名称时权限不会自动转移。</p>
-          <h3>迁移后记录 · {plan.records.length} 条</h3>
+          <p>{t('新解析器由当前持有人管理，日后转让名称时权限不会自动转移。')}</p>
+          <h3>
+            {t('迁移后记录 ·')} {plan.records.length} {t('条')}
+          </h3>
           <RecordList records={plan.records} />
         </>
       )}
@@ -198,6 +219,9 @@ function Details({ review }: { review: Review }) {
 }
 
 function NameSummary({ info }: { info: NameInfo }) {
+  const t = useText()
+
+  const locale = useLocale()
   const v1 = info.status === 'v1'
   const different = v1 && separateManager(info)
   return (
@@ -210,41 +234,43 @@ function NameSummary({ info }: { info: NameInfo }) {
           className="status-text"
           data-tone={info.status === 'v2' ? 'success' : v1 ? 'warning' : undefined}
         >
-          {v1 ? 'V1 待迁移' : info.status === 'v2' ? 'V2 已注册' : '无可迁移保留位'}
+          {v1 ? t('V1 待迁移') : info.status === 'v2' ? t('V2 已注册') : t('无可迁移保留位')}
         </span>
         {v1 && (
           <span className="status-text" data-tone={(info.fuses & 1) !== 0 ? 'warning' : undefined}>
-            {packaging(info)}
+            {t(packaging(info))}
           </span>
         )}
       </div>
       <div className={styles.compact}>
-        <AddressResult label="所有者" address={info.owner} />
+        <AddressResult label={t('所有者')} address={info.owner} />
         {v1 && (
           <Result
-            label="管理者"
+            label={t('管理者')}
             value={different ? info.manager : undefined}
             display={
               info.wrapped
-                ? '同所有者（NameWrapper）'
+                ? t('同所有者（NameWrapper）')
                 : info.manager === zeroAddress
-                  ? '未设置'
+                  ? t('未设置')
                   : different
                     ? undefined
-                    : '同所有者'
+                    : t('同所有者')
             }
           />
         )}
         <Result
-          label={v1 ? 'V1 到期（本地）' : '到期（本地）'}
-          display={info.expiry ? date(info.expiry) : '无'}
+          label={v1 ? t('V1 到期（本地）') : t('到期（本地）')}
+          display={info.expiry ? date(info.expiry, locale) : t('无')}
         />
-        {v1 && <Result label="迁移后到期（本地）" display={date(info.reservedExpiry)} />}
-        <AddressResult label="解析器" address={info.resolver} />
+        {v1 && (
+          <Result label={t('迁移后到期（本地）')} display={date(info.reservedExpiry, locale)} />
+        )}
+        <AddressResult label={t('解析器')} address={info.resolver} />
       </div>
       {different && (
         <p className="status-text" data-tone="warning">
-          迁移后原管理者的权限会被移除。
+          {t('迁移后原管理者的权限会被移除。')}
         </p>
       )}
       {v1 && (info.fuses & 1) !== 0 && (
@@ -255,6 +281,8 @@ function NameSummary({ info }: { info: NameInfo }) {
 }
 
 export default function Upgrade({ onSession }: { onSession: (active: boolean) => void }) {
+  const t = useText()
+
   const [initial] = useState(() => ({ session: ensSessions.read(), draft: loadDraft() }))
   const savedProof =
     initial.session?.phase === 'prepared'
@@ -643,7 +671,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
     const text = prepared
       ? '清除本地进度不会撤销已部署的解析器。确定清除吗？'
       : '请先在钱包或区块浏览器确认交易结果。确定清除本地进度吗？'
-    if (!window.confirm(text)) return
+    if (!window.confirm(t(text))) return
     try {
       ensSessions.remove(tracking.session.id)
     } catch {
@@ -668,21 +696,24 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
   return (
     <>
       <Header
-        title="ENS 升级"
-        subtitle="将一个二级 .eth 名称从 ENSv1 升级到 ENSv2，持有人保持不变。"
+        title={t('ENS 升级')}
+        subtitle={t('将一个二级 .eth 名称从 ENSv1 升级到 ENSv2，持有人保持不变。')}
       >
         <p>
-          支持本人持有的未包装或未锁定二级 .eth。升级不可逆，锁定名称及复杂子名称请使用 ENS App。
+          {t(
+            '支持本人持有的未包装或未锁定二级 .eth。升级不可逆，锁定名称及复杂子名称请使用 ENS App。',
+          )}
         </p>
         <p>
-          保留解析需先部署解析器、再迁移，共两笔交易。放弃解析只需一笔。预览有效期{' '}
-          {transactionPreviewMinutes} 分钟，应用单笔请求上限为 0.01 ETH，实际费用上限请在钱包核对。
+          {t('保留解析需先部署解析器、再迁移，共两笔交易。放弃解析只需一笔。预览有效期')}{' '}
+          {transactionPreviewMinutes}{' '}
+          {t('分钟，应用单笔请求上限为 0.01 ETH，实际费用上限请在钱包核对。')}
         </p>
-        <p>如第一笔部署成功后中断，可以用部署交易哈希和同一记录清单恢复，无需重复部署。</p>
+        <p>{t('如第一笔部署成功后中断，可以用部署交易哈希和同一记录清单恢复，无需重复部署。')}</p>
         <p>
-          第三方查询服务可能看到 IP、名称哈希和公开地址。V2 全局授权使用 ENS 官方 Subgraph
-          发现操作员，并通过主网 RPC 补查近期事件及当前权限。打开 Revoke.cash
-          链接会向该站点提供账户和操作员地址。
+          {t(
+            '第三方查询服务可能看到 IP、名称哈希和公开地址。V2 全局授权使用 ENS 官方 Subgraph 发现操作员，并通过主网 RPC 补查近期事件及当前权限。打开 Revoke.cash 链接会向该站点提供账户和操作员地址。',
+          )}
         </p>
         <p>
           <a href="https://app.ens.domains/" target="_blank" rel="noopener noreferrer">
@@ -694,14 +725,14 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
         <div className={styles.layout}>
           <section>
             <div className="row">
-              <h2>Ethereum 主网</h2>
+              <h2>{t('Ethereum 主网')}</h2>
               {wallet ? (
                 <button
                   className="quiet"
                   disabled={busy === '等待钱包确认'}
                   onClick={() => disconnect()}
                 >
-                  断开连接
+                  {t('断开连接')}
                 </button>
               ) : (
                 <WalletPicker
@@ -712,12 +743,12 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
             </div>
             {wallet && (
               <div className={styles.compact}>
-                <Result label="钱包账户" value={wallet.account} />
+                <Result label={t('钱包账户')} value={wallet.account} />
               </div>
             )}
             <div className={styles.queryRow}>
               <label>
-                ENS 名称
+                {t('ENS 名称')}
                 <input
                   value={input}
                   disabled={disabled || prepared}
@@ -744,18 +775,18 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                   checkInfo()
                 }}
               >
-                检查名称
+                {t('检查名称')}
               </button>
             </div>
             {normalized && normalized !== input && (
               <p>
-                规范化名称 · <bdi>{normalized}</bdi>
+                {t('规范化名称 ·')} <bdi>{normalized}</bdi>
               </p>
             )}
             <Notice message={invalid} />
 
             {!previewFeedback && (connecting || busy) && (
-              <p role="status">{connecting ? '正在连接钱包' : busy}…</p>
+              <p role="status">{connecting ? t('正在连接钱包') : t(busy)}…</p>
             )}
             {!previewFeedback && <Notice message={error} />}
           </section>
@@ -768,7 +799,8 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                   (mode === 'discard' || (info.fuses & 1) !== 0) && (
                     <>
                       <h3>
-                        原解析记录 · {info.records.length} 条{info.complete ? '' : '（可能不完整）'}
+                        {t('原解析记录 ·')} {info.records.length} {t('条')}
+                        {info.complete ? '' : t('（可能不完整）')}
                       </h3>
                       <RecordList records={info.records} />
                     </>
@@ -778,14 +810,14 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                 <section>
                   <h2>
                     {supportedResolver(info.resolver)
-                      ? '迁移策略'
+                      ? t('迁移策略')
                       : info.resolver === zeroAddress
-                        ? '直接迁移'
-                        : '放弃原解析'}
+                        ? t('直接迁移')
+                        : t('放弃原解析')}
                   </h2>
                   {!disabled && !prepared && supportedResolver(info.resolver) && (
                     <Modes
-                      label="迁移策略"
+                      label={t('迁移策略')}
                       options={
                         [
                           ['discard', '放弃解析'],
@@ -807,10 +839,10 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                       data-tone={info.resolver !== zeroAddress ? 'warning' : undefined}
                     >
                       {info.resolver === zeroAddress
-                        ? '未设置直接解析器，迁移只需一笔交易。请确认无父级或链下解析依赖。'
-                        : '迁移只需一笔交易，原解析记录及相关服务可能失效。'}
+                        ? t('未设置直接解析器，迁移只需一笔交易。请确认无父级或链下解析依赖。')
+                        : t('迁移只需一笔交易，原解析记录及相关服务可能失效。')}
                       {!supportedResolver(info.resolver) && info.resolver !== zeroAddress
-                        ? ' 当前解析器暂不支持自动复制，如需保留请使用 ENS App。'
+                        ? t(' 当前解析器暂不支持自动复制，如需保留请使用 ENS App。')
                         : ''}
                     </p>
                   ) : !supportedResolver(info.resolver) ? (
@@ -822,19 +854,20 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                     <>
                       <div className={styles.inline}>
                         <p role="status">
-                          已查到 {info.records.length} 条记录{info.complete ? '' : ' · 可能不完整'}
+                          {t('已查到')} {info.records.length} {t('条记录')}
+                          {info.complete ? '' : t(' · 可能不完整')}
                         </p>
                         <button
                           className="quiet"
                           title={
                             prepared
-                              ? '复查原解析，已部署的清单保持不变'
-                              : '重新读取并重置拟写入清单'
+                              ? t('复查原解析，已部署的清单保持不变')
+                              : t('重新读取并重置拟写入清单')
                           }
                           disabled={disabled}
                           onClick={() => checkInfo(true, extraSelectors, true)}
                         >
-                          {prepared ? '复查全部原记录' : '发现全部记录'}
+                          {prepared ? t('复查全部原记录') : t('发现全部记录')}
                         </button>
                       </div>
                       <Notice message={info.failed.join('，')} />
@@ -847,8 +880,8 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
 
                       <p>
                         {prepared
-                          ? '已部署清单只读。请核对与原解析的差异，再迁移名称。'
-                          : '部署新解析器并迁移，共两笔交易。'}
+                          ? t('已部署清单只读。请核对与原解析的差异，再迁移名称。')
+                          : t('部署新解析器并迁移，共两笔交易。')}
                       </p>
                       {!info.complete &&
                         entries.some((r) => r.kind === 'address' && r.coin === defaultCoin) && (
@@ -883,7 +916,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                                 setAllowPartial(e.target.checked)
                               }}
                             />
-                            理解当前清单可能不完整，仅保留已确认的记录。
+                            {t('理解当前清单可能不完整，仅保留已确认的记录。')}
                           </label>
                         )
                       )}
@@ -891,7 +924,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                   )}
                   {mode === 'preserve' && !prepared && (needsProof || !!proof) && (
                     <label>
-                      解析器部署交易哈希
+                      {t('解析器部署交易哈希')}
                       <input
                         disabled={disabled}
                         value={proof}
@@ -922,13 +955,15 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                           (!!proof.trim() && !validTransactionHash(proof.trim()))
                         }
                       >
-                        {prepared ? '预览名称升级' : '检查并预览'}
+                        {prepared ? t('预览名称升级') : t('检查并预览')}
                       </button>
                     )}
-                    {!wallet && <p>请连接名称所有者的钱包以预览交易。</p>}
-                    {wallet && wallet.account !== info.owner && <p>当前钱包不是名称所有者。</p>}
+                    {!wallet && <p>{t('请连接名称所有者的钱包以预览交易。')}</p>}
+                    {wallet && wallet.account !== info.owner && (
+                      <p>{t('当前钱包不是名称所有者。')}</p>
+                    )}
                   </div>
-                  {previewFeedback && busy && <p role="status">{busy}…</p>}
+                  {previewFeedback && busy && <p role="status">{t(busy)}…</p>}
                   {previewFeedback && <Notice message={error} />}
                   {blocked && <OperatorWarning approvals={blocked} onRetry={checkName} />}
                 </section>
@@ -952,7 +987,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                         checked={operatorConsent === review}
                         onChange={(e) => setOperatorConsent(e.target.checked ? review : undefined)}
                       />
-                      我了解授权仍有效及其风险，仍要继续迁移
+                      {t('我了解授权仍有效及其风险，仍要继续迁移')}
                     </label>
                   </>
                 )}
@@ -963,7 +998,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                       checked={removeManager}
                       onChange={(e) => setRemoveManager(e.target.checked)}
                     />
-                    我确认升级后不保留原管理者的权限，并已核对迁移后的收款及解析设置。
+                    {t('我确认升级后不保留原管理者的权限，并已核对迁移后的收款及解析设置。')}
                   </label>
                 )}
                 <label className={css.check}>
@@ -973,10 +1008,12 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                     onChange={(e) => setAccepted(e.target.checked)}
                   />
                   {review.plan.action === 'prepare'
-                    ? '已核对新解析器记录，了解准备交易会单独消耗 Gas。'
+                    ? t('已核对新解析器记录，了解准备交易会单独消耗 Gas。')
                     : review.plan.choice.mode === 'discard'
-                      ? '已确认放弃全部原解析，核对持有人及接收方，无依赖子名称，了解升级不可逆。'
-                      : '已核对持有人、新解析器记录和接收方，确认无依赖子名称，了解升级不可逆。'}
+                      ? t(
+                          '已确认放弃全部原解析，核对持有人及接收方，无依赖子名称，了解升级不可逆。',
+                        )
+                      : t('已核对持有人、新解析器记录和接收方，确认无依赖子名称，了解升级不可逆。')}
                 </label>
                 <div className={css.bar}>
                   <button
@@ -985,10 +1022,10 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                     disabled={!ready || disabled}
                     onClick={send}
                   >
-                    {review.plan.action === 'prepare' ? '确认准备解析器' : '确认升级'}
+                    {review.plan.action === 'prepare' ? t('确认准备解析器') : t('确认升级')}
                   </button>
                   <button className="quiet" onClick={() => clear()}>
-                    取消预览
+                    {t('取消预览')}
                   </button>
                 </div>
               </section>
@@ -1012,28 +1049,28 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                 )}
                 {tracking.status === 'waiting'
                   ? tracking.session.hash
-                    ? '等待链上核验'
-                    : '等待钱包确认'
+                    ? t('等待链上核验')
+                    : t('等待钱包确认')
                   : included
-                    ? '已迁移至 ENSv2'
+                    ? t('已迁移至 ENSv2')
                     : done
                       ? prepared
                         ? tracking.restored
-                          ? '已恢复解析器部署进度'
-                          : '解析器已准备，名称仍在 V1'
-                        : '迁移已完成 · 主网已最终确认'
+                          ? t('已恢复解析器部署进度')
+                          : t('解析器已准备，名称仍在 V1')
+                        : t('迁移已完成 · 主网已最终确认')
                       : tracking.status === 'failed'
-                        ? '交易已回退'
-                        : '交易结果待核实'}
+                        ? t('交易已回退')
+                        : t('交易结果待核实')}
               </h2>
               <p>
                 <bdi>{tracking.session.payload.name.name}</bdi> ·{' '}
-                {tracking.session.payload.action === 'prepare' ? '准备解析器' : '迁移名称'}
+                {tracking.session.payload.action === 'prepare' ? t('准备解析器') : t('迁移名称')}
               </p>
               {tracking.approvals && <OperatorWarning approvals={tracking.approvals} />}
               {tracking.session.hash && (
                 <Result
-                  label="交易哈希"
+                  label={t('交易哈希')}
                   value={tracking.session.hash}
                   display={<TransactionHashLink hash={tracking.session.hash} />}
                 />
@@ -1041,16 +1078,16 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
               {prepared && (
                 <>
                   <Result
-                    label={tracking.restored ? '待核验解析器' : '已部署解析器'}
+                    label={tracking.restored ? t('待核验解析器') : t('已部署解析器')}
                     value={tracking.session.payload.nextResolver}
                   />
                   <div className={styles.inline}>
                     <CopyButton
                       value={exportRecords(tracking.session.payload.records)}
-                      label="复制记录清单"
+                      label={t('复制记录清单')}
                     />
                   </div>
-                  <p>已保存部署进度。返回此工具后可重新检查名称并继续迁移。</p>
+                  <p>{t('已保存部署进度。返回此工具后可重新检查名称并继续迁移。')}</p>
                 </>
               )}
               {prepared && (
@@ -1060,18 +1097,18 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                   disabled={!!busy}
                   onClick={discardProgress}
                 >
-                  清除本地恢复进度
+                  {t('清除本地恢复进度')}
                 </button>
               )}
               {done && !prepared && (
                 <>
-                  <Result label="已核验持有人" value={tracking.session.payload.owner} />
+                  <Result label={t('已核验持有人')} value={tracking.session.payload.owner} />
                   {separateManager(tracking.session.payload) && (
-                    <Result label="原管理者权限" display="已核验 · 未保留" />
+                    <Result label={t('原管理者权限')} display={t('已核验 · 未保留')} />
                   )}
                   {tracking.session.payload.destination !== zeroAddress && (
                     <Result
-                      label="已核验 ETH 收款地址"
+                      label={t('已核验 ETH 收款地址')}
                       value={tracking.session.payload.destination}
                     />
                   )}
@@ -1081,7 +1118,9 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                 <>
                   {included ? (
                     <p className="status-note" data-tone="warning">
-                      迁移结果已核验，主网最终确认状态尚未核实。请稍后点击「重新核验」，无需再次发送交易。
+                      {t(
+                        '迁移结果已核验，主网最终确认状态尚未核实。请稍后点击「重新核验」，无需再次发送交易。',
+                      )}
                     </p>
                   ) : (
                     <Notice
@@ -1090,7 +1129,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                     />
                   )}
                   <label>
-                    {tracking.session.hash ? '替换交易哈希（如有）' : '钱包中的交易哈希'}
+                    {tracking.session.hash ? t('替换交易哈希（如有）') : t('钱包中的交易哈希')}
                     <input
                       value={manualHash}
                       onChange={(e) => setManualHash(e.target.value)}
@@ -1099,7 +1138,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                     />
                   </label>
                   <div>
-                    {!wallet && <p>请先连接原持有人钱包，以便核验已保存交易。</p>}
+                    {!wallet && <p>{t('请先连接原持有人钱包，以便核验已保存交易。')}</p>}
                     <button
                       className="primary"
                       disabled={
@@ -1109,10 +1148,10 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                       }
                       onClick={resumeTransaction}
                     >
-                      重新核验
+                      {t('重新核验')}
                     </button>
                     <button className="quiet" data-tone="danger" onClick={discardProgress}>
-                      清除本地进度
+                      {t('清除本地进度')}
                     </button>
                   </div>
                 </>

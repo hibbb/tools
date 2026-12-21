@@ -1,3 +1,4 @@
+import { useText } from '../../ui/language'
 import type { Plan } from './inspect'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { getAddress, zeroAddress, type Hex } from 'viem'
@@ -16,17 +17,17 @@ import {
 import { defaultCoin, effectiveAddress, supportedResolver } from './records'
 import styles from './Upgrade.module.css'
 
-export function recordLabel(r: RecordSelector) {
+function recordLabel(r: RecordSelector, t: (text: string) => string) {
   if (r.kind === 'text')
     return (
-      '文本 · ' +
+      t('文本 · ') +
       JSON.stringify(r.key).replace(
         /[\u202a-\u202e\u2066-\u2069]/g,
         (c) => '\\u' + c.charCodeAt(0).toString(16),
       )
     )
   if (r.kind === 'contenthash') return 'Contenthash'
-  if (r.coin === defaultCoin) return '默认 EVM 地址'
+  if (r.coin === defaultCoin) return t('默认 EVM 地址')
   return (chains.get(Number(r.coin))?.label ?? 'Coin type') + ' · ' + r.coin
 }
 function display(r: RecordEntry) {
@@ -45,6 +46,7 @@ export function addressSummary(records: RecordEntry[], coin: bigint, fallback = 
   return inherited ? '默认回退 · ' + address : address
 }
 export function AddressChanges({ plan }: { plan: Plan }) {
+  const t = useText()
   const changes = plan.coins
     .filter((coin) => evmCoin(coin) && coin !== 60n)
     .map((coin) => {
@@ -59,11 +61,11 @@ export function AddressChanges({ plan }: { plan: Plan }) {
         <Result
           key={String(coin)}
           tone="warning"
-          label={recordLabel({ kind: 'address', coin })}
+          label={recordLabel({ kind: 'address', coin }, t)}
           display={
             <>
-              {before}
-              <br />→ {after}
+              {t(before)}
+              <br />→ {t(after)}
             </>
           }
         />
@@ -72,12 +74,16 @@ export function AddressChanges({ plan }: { plan: Plan }) {
   return <>{changes}</>
 }
 export function RecordList({ records }: { records: RecordEntry[] }) {
+  const t = useText()
+
   return (
     <div className={styles.compact}>
       {records.length ? (
-        records.map((r) => <Result key={recordKey(r)} label={recordLabel(r)} value={display(r)} />)
+        records.map((r) => (
+          <Result key={recordKey(r)} label={recordLabel(r, t)} value={display(r)} />
+        ))
       ) : (
-        <p>本清单没有记录。</p>
+        <p>{t('本清单没有记录。')}</p>
       )}
     </div>
   )
@@ -95,6 +101,8 @@ export function RecordEditor({
   disabled: boolean
   onLookup: (selector: RecordSelector) => void
 }) {
+  const t = useText()
+
   const id = useId()
   const [kind, setKind] = useState<RecordEntry['kind']>('address')
   const [key, setKey] = useState('60'),
@@ -158,8 +166,8 @@ export function RecordEditor({
           return (
             <div key={recordKey(r)} className={styles.recordRow}>
               <label htmlFor={id + i}>
-                {recordLabel(r)}
-                {before?.value !== r.value ? ' · 已修改/新增' : ''}
+                {recordLabel(r, t)}
+                {before?.value !== r.value ? t(' · 已修改/新增') : ''}
               </label>
               {r.kind === 'text' ? (
                 <textarea
@@ -184,11 +192,11 @@ export function RecordEditor({
                 disabled={disabled}
                 onClick={() => onChange(records.filter((_, index) => i !== index))}
               >
-                移除
+                {t('移除')}
               </button>
               {before && before.value !== r.value && (
                 <div className={styles.recordOriginal}>
-                  <Result label="原始值" tone="warning" value={display(before)} />
+                  <Result label={t('原始值')} tone="warning" value={display(before)} />
                 </div>
               )}
             </div>
@@ -200,7 +208,7 @@ export function RecordEditor({
         .map((r) => (
           <Result
             key={recordKey(r)}
-            label={'将移除 · ' + recordLabel(r)}
+            label={t('将移除 · ') + recordLabel(r, t)}
             tone="danger"
             value={display(r)}
           />
@@ -209,15 +217,15 @@ export function RecordEditor({
         <>
           <div className={styles.recordActions}>
             <label>
-              记录类型
+              {t('记录类型')}
               <Select
                 className={css.fieldSelect}
-                name="记录类型"
+                name={t('记录类型')}
                 value={kind}
                 options={[
-                  ['address', '地址（Hex）'],
-                  ['text', '文本'],
-                  ['contenthash', '内容哈希（Hex）'],
+                  ['address', t('地址（Hex）')],
+                  ['text', t('文本')],
+                  ['contenthash', t('内容哈希（Hex）')],
                 ]}
                 onChange={(value) => {
                   setKind(value as RecordEntry['kind'])
@@ -229,27 +237,27 @@ export function RecordEditor({
             </label>
             {kind !== 'contenthash' && (
               <label>
-                {kind === 'address' ? 'Coin type（十进制）' : '文本键'}
+                {kind === 'address' ? t('Coin type（十进制）') : t('文本键')}
                 <input value={key} onChange={(e) => setKey(e.target.value)} />
               </label>
             )}
             <label>
-              新记录值
+              {t('新记录值')}
               <input value={value} onChange={(e) => setValue(e.target.value)} />
             </label>
             <button className="quiet" disabled={!value} onClick={() => submit(false)}>
-              添加
+              {t('添加')}
             </button>
             {kind !== 'contenthash' && (
               <button className="quiet" disabled={!key} onClick={() => submit(true)}>
-                查询原值并重载
+                {t('查询原值并重载')}
               </button>
             )}
           </div>
           <div className={styles.inline}>
-            {packed && <CopyButton value={packed} label="复制记录清单" />}
+            {packed && <CopyButton value={packed} label={t('复制记录清单')} />}
             <button className="quiet" onClick={() => void importClipboard()}>
-              从剪贴板导入清单
+              {t('从剪贴板导入清单')}
             </button>
           </div>
           <Notice message={error} />

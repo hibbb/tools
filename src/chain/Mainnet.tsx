@@ -1,3 +1,4 @@
+import { useLocale, useText } from '../ui/language'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { WalletPicker, type WalletOption } from '../wallet'
 import { css, Notice } from '../ui/Workbench'
@@ -28,6 +29,9 @@ export function Mainnet<T>({
   placeholder,
   children,
 }: Props<T>) {
+  const t = useText()
+  const locale = useLocale()
+
   const [wallet, setWallet] = useState<WalletOption>()
   const [state, setState] = useState<Status<T>>()
   const [auto, setAuto] = useState(false)
@@ -102,10 +106,10 @@ export function Mainnet<T>({
     <>
       <section>
         <div className="row">
-          <h2>Ethereum 主网</h2>
-          <span className={css.chip}>只读 · Chain ID 1</span>
+          <h2>{t('Ethereum 主网')}</h2>
+          <span className={css.chip}>{t('只读 · Chain ID 1')}</span>
         </div>
-        <p>通过所选钱包的 RPC 节点查询，节点可见查询内容。无需授权账户或签名。</p>
+        <p>{t('通过所选钱包的 RPC 节点查询，节点可见查询内容。无需授权账户或签名。')}</p>
         <div className="row">
           {wallet ? (
             <div>
@@ -117,12 +121,12 @@ export function Mainnet<T>({
                   setWallet(undefined)
                 }}
               >
-                更换
+                {t('更换')}
               </button>
             </div>
           ) : (
             <WalletPicker
-              label="选择钱包节点"
+              label={t('选择钱包节点')}
               onSelect={(choice) => {
                 stop()
                 setWallet(choice)
@@ -131,11 +135,11 @@ export function Mainnet<T>({
           )}
           {current?.busy ? (
             <button className="quiet" onClick={stop}>
-              查询中 · 取消
+              {t('查询中 · 取消')}
             </button>
           ) : (
             <button className="primary" disabled={!wallet || disabled} onClick={() => void run()}>
-              {action}
+              {t(action)}
             </button>
           )}
         </div>
@@ -147,14 +151,16 @@ export function Mainnet<T>({
               checked={auto}
               onChange={(e) => setAuto(e.target.checked)}
             />
-            首次查询后每 15 秒刷新，后台暂停
+            {t('首次查询后每 15 秒刷新，后台暂停')}
           </label>
         )}
         <Notice message={current?.error} />
         {result && (
           <p>
-            区块 #{String(result.block.number)} ·{' '}
-            {new Date(result.block.timestamp).toLocaleString()}（本地时间）
+            {t('区块 #')}
+            {String(result.block.number)} ·{' '}
+            {new Date(result.block.timestamp).toLocaleString(locale)}
+            {t('（本地时间）')}
           </p>
         )}
       </section>

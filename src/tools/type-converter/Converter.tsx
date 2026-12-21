@@ -1,3 +1,4 @@
+import { useText } from '../../ui/language'
 import { useState } from 'react'
 import { ArrowLeftRight, ArrowRight, Eraser } from 'lucide-react'
 import { Header, CopyButton, Select } from '../../ui/Controls'
@@ -12,8 +13,11 @@ function run(input: string, from: Source, to: Format, strip: boolean) {
     return { error: error instanceof Error ? error.message : '转换失败' }
   }
 }
-const option = (key: Format) => [key, names[key]] as const
+
 export default function Converter() {
+  const t = useText()
+  const option = (key: Format) => [key, t(names[key])] as const
+
   const [from, setFrom] = useState<Source>('hex')
   const [to, setTo] = useState<Format>('utf8')
   const [input, setInput] = useState('')
@@ -37,19 +41,23 @@ export default function Converter() {
   }
   return (
     <>
-      <Header title="Web3 类型转换" subtitle="在文本、十六进制字节和无符号整数之间实时转换。">
-        <p>先选择输入类型，再粘贴内容。例如，文本 42 转为 0x3432，整数 42 转为 0x2a。</p>
+      <Header
+        title={t('Web3 类型转换')}
+        subtitle={t('在文本、十六进制字节和无符号整数之间实时转换。')}
+      >
+        <p>{t('先选择输入类型，再粘贴内容。例如，文本 42 转为 0x3432，整数 42 转为 0x2a。')}</p>
         <p>
-          Hex 每字节两位，前缀 0x 可选。文本和字节转 bytes32 时右补零，整数转 uint256
-          时左补零。交换方向会使用完整结果，去零或转为整数后可能无法恢复原始字节。
+          {t(
+            'Hex 每字节两位，前缀 0x 可选。文本和字节转 bytes32 时右补零，整数转 uint256 时左补零。交换方向会使用完整结果，去零或转为整数后可能无法恢复原始字节。',
+          )}
         </p>
-        <p>输入上限 64 KiB，整数上限 2²⁵⁶ − 1。复制结果时保留原始控制字符。</p>
+        <p>{t('输入上限 64 KiB，整数上限 2²⁵⁶ − 1。复制结果时保留原始控制字符。')}</p>
       </Header>
       <div className={styles.types}>
         <div>
-          <div className="label">来源类型</div>
+          <div className="label">{t('来源类型')}</div>
           <Select
-            name="来源类型"
+            name={t('来源类型')}
             value={from}
             options={(Object.keys(targets) as Source[]).map(option)}
             onChange={(v) => {
@@ -62,17 +70,17 @@ export default function Converter() {
         </div>
         <button
           className="icon border"
-          aria-label="交换类型和结果"
-          title="交换类型和结果"
+          aria-label={t('交换类型和结果')}
+          title={t('交换类型和结果')}
           onClick={swap}
           disabled={!result?.value}
         >
           <ArrowLeftRight />
         </button>
         <div>
-          <div className="label">目标类型</div>
+          <div className="label">{t('目标类型')}</div>
           <Select
-            name="目标类型"
+            name={t('目标类型')}
             value={to}
             options={targets[from].map(option)}
             onChange={(v) => {
@@ -84,51 +92,57 @@ export default function Converter() {
       </div>
       <section className={styles.box}>
         <div className="row">
-          <h2>输入</h2>
+          <h2>{t('输入')}</h2>
           <button className="quiet" disabled={!input} onClick={() => setInput('')}>
             <Eraser />
-            清空
+            {t('清空')}
           </button>
         </div>
         <textarea
-          aria-label="输入"
+          aria-label={t('输入')}
           autoComplete="off"
           spellCheck={false}
           autoCapitalize="off"
           value={input}
-          placeholder={'输入或粘贴 ' + names[from] + '…'}
+          placeholder={t('输入或粘贴 ' + names[from] + '…')}
           onChange={(e) => setInput(e.target.value)}
         />
         <div className={styles.options}>
-          {error ? <span role="alert">{error}</span> : <span>{result?.size ?? 0} 字节</span>}
+          {error ? (
+            <span role="alert">{t(error)}</span>
+          ) : (
+            <span>
+              {result?.size ?? 0} {t('字节')}
+            </span>
+          )}
           {textOutput && (
             <label>
               <input type="checkbox" checked={strip} onChange={(e) => setStrip(e.target.checked)} />
-              去掉尾部 00（有损）
+              {t('去掉尾部 00（有损）')}
             </label>
           )}
-          {to === 'bytes32' && '右补零至 32 字节'}
-          {to === 'uint256' && '左补零至 32 字节'}
+          {to === 'bytes32' && t('右补零至 32 字节')}
+          {to === 'uint256' && t('左补零至 32 字节')}
         </div>
       </section>
       <section className={styles.box}>
         <div className="row">
-          <h2>结果</h2>
+          <h2>{t('结果')}</h2>
           {result ? (
-            <CopyButton value={result.value} label="复制结果" />
+            <CopyButton value={result.value} label={t('复制结果')} />
           ) : (
             <span className={styles.hint}>
-              {names[from]} <ArrowRight /> {names[to]}
+              {t(names[from])} <ArrowRight /> {t(names[to])}
             </span>
           )}
         </div>
         <textarea
-          aria-label="结果"
+          aria-label={t('结果')}
           readOnly
           value={preview ?? ''}
-          placeholder={result ? '空字符串' : '转换结果将在这里显示'}
+          placeholder={result ? t('空字符串') : t('转换结果将在这里显示')}
         />
-        {result && preview !== result.value && <p>控制字符已转义显示，复制时保留原值。</p>}
+        {result && preview !== result.value && <p>{t('控制字符已转义显示，复制时保留原值。')}</p>}
       </section>
     </>
   )

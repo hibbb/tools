@@ -1,3 +1,4 @@
+import { useText } from '../../ui/language'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { transactionHash, type TransactionSession } from '../../chain/transactionSession'
 import { wethSessions } from './session'
@@ -24,6 +25,7 @@ function rejected(error: unknown) {
 }
 
 export function useWeth(onSession: (active: boolean) => void) {
+  const t = useText()
   const [funds, setFunds] = useState<Awaited<ReturnType<typeof balances>>>()
   const [review, setReview] = useState<Review>()
   const [activity, setActivity] = useState<Activity>()
@@ -275,7 +277,7 @@ export function useWeth(onSession: (active: boolean) => void) {
     setTracking({ ...tracking, session: saved, provider: connection.provider, status: 'pending' })
   }
   function discardProgress() {
-    if (!tracking || !window.confirm('请先在钱包或区块浏览器核对交易结果。确定清除本地进度吗？'))
+    if (!tracking || !window.confirm(t('请先在钱包或区块浏览器核对交易结果。确定清除本地进度吗？')))
       return
     try {
       wethSessions.remove(tracking.session.id)

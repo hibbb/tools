@@ -1,3 +1,4 @@
+import { useText } from '../../ui/language'
 import { useState, useEffect, type ClipboardEvent } from 'react'
 import { Header, Select } from '../../ui/Controls'
 import { css, Modes, Result, Notice, Workbench } from '../../ui/Workbench'
@@ -21,21 +22,25 @@ function now() {
 }
 
 function TimeResults({ ms }: { ms?: number }) {
+  const t = useText()
+
   return (
     <section className={css.results}>
       {formats.map(([k, label]) => (
-        <Result key={k} label={label} value={ms === undefined ? undefined : showTime(ms, k)} />
+        <Result key={k} label={t(label)} value={ms === undefined ? undefined : showTime(ms, k)} />
       ))}
       <Result
-        label="Hex 秒"
+        label={t('Hex 秒')}
         value={ms === undefined || ms % 1000 ? undefined : '0x' + (ms / 1000).toString(16)}
-        display={ms !== undefined && ms % 1000 ? '含毫秒，无整数秒表示' : undefined}
+        display={ms !== undefined && ms % 1000 ? t('含毫秒，无整数秒表示') : undefined}
       />
-      <Result label="Hex 毫秒" value={ms === undefined ? undefined : '0x' + ms.toString(16)} />
+      <Result label={t('Hex 毫秒')} value={ms === undefined ? undefined : '0x' + ms.toString(16)} />
     </section>
   )
 }
 function Clock({ target, useNow }: { target?: number; useNow: (ms: number) => void }) {
+  const t = useText()
+
   const [time, setTime] = useState(now)
   useEffect(() => {
     const timer = setInterval(() => setTime(now()), 1000)
@@ -45,17 +50,17 @@ function Clock({ target, useNow }: { target?: number; useNow: (ms: number) => vo
     <section>
       <div className="row">
         <div>
-          <p>当前 Unix 秒</p>
+          <p>{t('当前 Unix 秒')}</p>
           <div className={css.metric}>{time / 1000}</div>
         </div>
         <button className="primary" onClick={() => useNow(now())}>
-          使用当前时间
+          {t('使用当前时间')}
         </button>
       </div>
       {target !== undefined && (
         <p>
-          {target > time ? '倒计时 ' : target < time ? '已过去 ' : '当前时刻 '}
-          {duration(Math.abs(target - time))}
+          {target > time ? t('倒计时 ') : target < time ? t('已过去 ') : t('当前时刻 ')}
+          {t(duration(Math.abs(target - time)))}
         </p>
       )}
     </section>
@@ -71,6 +76,8 @@ function read(raw: string, format: InputFormat, source: Zone, choice?: number): 
 }
 
 export default function Timestamp() {
+  const t = useText()
+
   const [format, setFormat] = useState<InputFormat>('s')
   const [selected, setSelected] = useState<Zone>(utc)
   const [value, setValue] = useState(() => showTime(now(), 's'))
@@ -150,21 +157,23 @@ export default function Timestamp() {
   return (
     <>
       <Header
-        title="时间戳转换"
-        subtitle="换算 Unix 时间戳，或粘贴活动时间查看北京和各地的日期与时间。"
+        title={t('时间戳转换')}
+        subtitle={t('换算 Unix 时间戳，或粘贴活动时间查看北京和各地的日期与时间。')}
       >
         <p>
-          活动时间支持 2026-07-10 21:00 ET、Jul 10, 2026 9:00 PM PT 和 2026-07-10T21:00:00+05:30
-          等写法。请包含年份和日期。未写时区时使用所选公告时区。
+          {t(
+            '活动时间支持 2026-07-10 21:00 ET、Jul 10, 2026 9:00 PM PT 和 2026-07-10T21:00:00+05:30 等写法。请包含年份和日期。未写时区时使用所选公告时区。',
+          )}
         </p>
         <p>
-          ET、PT 等按城市和活动日期自动切换夏令时。EST、EDT
-          等明确缩写按固定偏移处理。修改公告时区时，输入的日期和时间保持不变。点击城市时，同一时刻会换算到当地。复制城市时间时会附带
-          UTC 偏移。
+          {t(
+            'ET、PT 等按城市和活动日期自动切换夏令时。EST、EDT 等明确缩写按固定偏移处理。修改公告时区时，输入的日期和时间保持不变。点击城市时，同一时刻会换算到当地。复制城市时间时会附带 UTC 偏移。',
+          )}
         </p>
         <p>
-          时区数据来自浏览器。活动时间遇到回拨时需确认具体时刻。原有本地时间模式取较早一次，也可附带偏移。时间戳支持十进制和
-          0x 十六进制，从 Unix 纪元至 UTC 9999 年底，精确到毫秒。一天按 24 小时计算。
+          {t(
+            '时区数据来自浏览器。活动时间遇到回拨时需确认具体时刻。原有本地时间模式取较早一次，也可附带偏移。时间戳支持十进制和 0x 十六进制，从 Unix 纪元至 UTC 9999 年底，精确到毫秒。一天按 24 小时计算。',
+          )}
         </p>
       </Header>
       <Workbench>
@@ -176,11 +185,11 @@ export default function Timestamp() {
             onChange={(next) => {
               if (next !== format) changeFormat(next)
             }}
-            label="输入格式"
+            label={t('输入格式')}
           />
           {format === 'event' && <ZoneSelect event={event} onChange={chooseZone} />}
           <label>
-            输入时间
+            {t('输入时间')}
             <input
               value={value}
               spellCheck={false}
@@ -190,7 +199,7 @@ export default function Timestamp() {
                 format === 'event'
                   ? '2026-07-10 9:00 PM ET'
                   : format === 's' || format === 'ms'
-                    ? '十进制、0x 十六进制或粘贴活动时间'
+                    ? t('十进制、0x 十六进制或粘贴活动时间')
                     : 'YYYY-MM-DD HH:mm:ss.SSS'
               }
               onChange={(e) => {
@@ -205,17 +214,19 @@ export default function Timestamp() {
               <Clarify event={event} choose={chooseZone} pick={setChoice} />
               {localInfo ? (
                 <p>
-                  公告当地时间 · {localInfo.code} · UTC{offsetText(localInfo.offset)} ·{' '}
-                  {localInfo.summer ? '夏令时' : '标准时（冬令时）'}
+                  {t('公告当地时间 ·')} {localInfo.code} · UTC{offsetText(localInfo.offset)} ·{' '}
+                  {localInfo.summer ? t('夏令时') : t('标准时（冬令时）')}
                 </p>
               ) : (
-                <p>可直接输入 2026-07-10 9:00 PM ET，或选好公告时区再填日期和时间。</p>
+                <p>{t('可直接输入 2026-07-10 9:00 PM ET，或选好公告时区再填日期和时间。')}</p>
               )}
             </>
           ) : (
             <>
               <Notice message={event.error} />
-              <p>本地时区 · {zone}</p>
+              <p>
+                {t('本地时区 ·')} {zone}
+              </p>
             </>
           )}
           {time !== undefined && base !== undefined && <BeijingTime ms={time} base={base} />}
@@ -234,31 +245,31 @@ export default function Timestamp() {
           {mode === 'offset' ? (
             <div className={css.bar}>
               <label>
-                偏移量（可为负数）
+                {t('偏移量（可为负数）')}
                 <input value={amount} onChange={(e) => setAmount(e.target.value)} />
               </label>
               <div className={css.field}>
-                单位
+                {t('单位')}
                 <Select
-                  name="偏移单位"
+                  name={t('偏移单位')}
                   value={unit}
                   onChange={setUnit}
                   options={[
-                    ['1', '秒'],
-                    ['60', '分钟'],
-                    ['3600', '小时'],
-                    ['86400', '天'],
+                    ['1', t('秒')],
+                    ['60', t('分钟')],
+                    ['3600', t('小时')],
+                    ['86400', t('天')],
                   ]}
                 />
               </div>
             </div>
           ) : (
             <label>
-              结束时间（
+              {t('结束时间（')}
               {format === 'event'
-                ? '未注明时区时沿用公告时区'
-                : modes.find(([k]) => k === format)?.[1]}
-              ）
+                ? t('未注明时区时沿用公告时区')
+                : t(modes.find(([k]) => k === format)?.[1] ?? '')}
+              {t('）')}
               <input
                 value={end}
                 onChange={(e) => {
@@ -292,19 +303,23 @@ export default function Timestamp() {
             (mode === 'offset' ? (
               <div>
                 <Result
-                  label="计算结果"
+                  label={t('计算结果')}
                   value={
                     format === 'event' ? describe(result, source).iso : showTime(result, format)
                   }
                 />
                 <button className="quiet" onClick={() => useTime(result)}>
-                  用作输入时间
+                  {t('用作输入时间')}
                 </button>
               </div>
             ) : (
               <div>
-                <Result label="结束 − 输入" value={duration(result - time)} />
-                <Result label="总秒数" value={String((result - time) / 1000)} />
+                <Result
+                  label={t('结束 − 输入')}
+                  display={t(duration(result - time))}
+                  value={duration(result - time)}
+                />
+                <Result label={t('总秒数')} value={String((result - time) / 1000)} />
               </div>
             ))}
         </section>

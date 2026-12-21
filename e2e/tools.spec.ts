@@ -38,7 +38,10 @@ test('钱包在本地生成，修改配置后无旧输出，切换账户时隐�
   await button(page, '重新派生').click()
   await expect(addresses.first().locator('code')).toHaveText(first)
   expect(requests).toHaveLength(requestCount)
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  expect(await page.evaluate(() => [{ ...localStorage }, sessionStorage.length])).toEqual([
+    { 'tools:language': 'zh-CN' },
+    0,
+  ])
   expect(errors).toEqual([])
   await context.setOffline(false)
   await page.setViewportSize({ width: 360, height: 780 })

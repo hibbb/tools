@@ -1,3 +1,4 @@
+import { useText } from '../../ui/language'
 import { useState } from 'react'
 import { Header, Select, CopyButton } from '../../ui/Controls'
 import { Workbench, Result, Notice, Modes } from '../../ui/Workbench'
@@ -7,6 +8,8 @@ import { build, verify, type Mode } from './tree'
 const example = [1, 2, 3].map((i) => '0x' + String(i).padStart(40, '0') + ', ' + i * 100).join('\n')
 
 export default function Merkle() {
+  const t = useText()
+
   const [tab, setTab] = useState<'build' | 'verify'>('build')
   const [mode, setMode] = useState<Mode>('amount')
   const [text, setText] = useState('')
@@ -26,14 +29,19 @@ export default function Merkle() {
   const check = root && hash && proof ? attempt(() => verify(root, hash, proof)) : {}
   return (
     <>
-      <Header title="Merkle Tree 工具" subtitle="生成 Merkle Root 和单叶证明，或独立验证 Proof。">
+      <Header
+        title={t('Merkle Tree 工具')}
+        subtitle={t('生成 Merkle Root 和单叶证明，或独立验证 Proof。')}
+      >
         <p>
-          采用 OpenZeppelin 标准树的排序与完全二叉树布局。地址或地址与数量按 ABI 编码后进行两次
-          Keccak-256，预哈希模式直接使用 bytes32。每对节点排序后拼接并哈希。
+          {t(
+            '采用 OpenZeppelin 标准树的排序与完全二叉树布局。地址或地址与数量按 ABI 编码后进行两次 Keccak-256，预哈希模式直接使用 bytes32。每对节点排序后拼接并哈希。',
+          )}
         </p>
         <p>
-          按输入顺序选取叶子，拒绝重复项。数量采用最小单位。验证时请从可信来源核对
-          Root，并确保叶子编码规则一致。
+          {t(
+            '按输入顺序选取叶子，拒绝重复项。数量采用最小单位。验证时请从可信来源核对 Root，并确保叶子编码规则一致。',
+          )}
         </p>
       </Header>
       <Workbench>
@@ -49,7 +57,7 @@ export default function Merkle() {
           <>
             <section>
               <div className="row">
-                <h2>叶子数据</h2>
+                <h2>{t('叶子数据')}</h2>
                 <button
                   className="quiet"
                   onClick={() => {
@@ -57,11 +65,11 @@ export default function Merkle() {
                     reset(example)
                   }}
                 >
-                  载入示例
+                  {t('载入示例')}
                 </button>
               </div>
               <Modes
-                label="叶子格式"
+                label={t('叶子格式')}
                 value={mode}
                 options={[
                   ['amount', '地址 + 数量'],
@@ -76,7 +84,7 @@ export default function Merkle() {
                 }}
               />
               <label>
-                每行一项，最多 1,024 项
+                {t('每行一项，最多 1,024 项')}
                 <textarea
                   rows={6}
                   value={text}
@@ -85,10 +93,10 @@ export default function Merkle() {
                   onChange={(e) => reset(e.target.value)}
                   placeholder={
                     mode === 'amount'
-                      ? '0x… , 1000000（uint256）'
+                      ? t('0x… , 1000000（uint256）')
                       : mode === 'address'
-                        ? '0x…（20 字节）'
-                        : '0x…（32 字节）'
+                        ? t('0x…（20 字节）')
+                        : t('0x…（32 字节）')
                   }
                 />
               </label>
@@ -103,28 +111,30 @@ export default function Merkle() {
                     setError(result.error)
                   }}
                 >
-                  生成 Merkle Tree
+                  {t('生成 Merkle Tree')}
                 </button>
                 <button className="quiet" onClick={() => reset('')}>
-                  清空
+                  {t('清空')}
                 </button>
               </div>
             </section>
             {tree && entry && (
               <section>
                 <div className="row">
-                  <h2>{tree.entries.length} 个叶子</h2>
-                  <CopyButton label="复制完整 JSON" value={JSON.stringify(tree, null, 2)} />
+                  <h2>
+                    {tree.entries.length} {t('个叶子')}
+                  </h2>
+                  <CopyButton label={t('复制完整 JSON')} value={JSON.stringify(tree, null, 2)} />
                 </div>
                 <Result label="Merkle Root" value={tree.root} />
                 <Select
-                  name="选择叶子"
+                  name={t('选择叶子')}
                   value={index}
                   options={tree.entries.map(({ value }, i) => [String(i), `#${i + 1} · ${value}`])}
                   onChange={setIndex}
                 />
                 <div>
-                  <Result label="叶子原文" value={entry.value} />
+                  <Result label={t('叶子原文')} value={entry.value} />
                   <Result label="Leaf Hash" value={entry.hash} />
                   <Result label="Proof" value={JSON.stringify(entry.proof, null, 2)} />
                 </div>
@@ -138,7 +148,7 @@ export default function Merkle() {
                       setTab('verify')
                     }}
                   >
-                    带入验证 →
+                    {t('带入验证 →')}
                   </button>
                 </div>
               </section>
@@ -182,9 +192,9 @@ export default function Merkle() {
                   className="status-text"
                   data-tone={check.value.ok ? 'success' : 'danger'}
                 >
-                  {check.value.ok ? '验证通过' : '验证失败，根哈希不一致'}
+                  {check.value.ok ? t('验证通过') : t('验证失败，根哈希不一致')}
                 </h2>
-                <Result label="计算得到的 Root" value={check.value.calculated} />
+                <Result label={t('计算得到的 Root')} value={check.value.calculated} />
               </>
             )}
           </section>

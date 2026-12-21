@@ -1,3 +1,4 @@
+import { TextContext, english, original, languageKey, initialLanguage } from '../ui/language'
 import {
   Component,
   type ReactNode,
@@ -26,6 +27,7 @@ import {
   Network,
   Wallet,
   Menu,
+  Languages,
   X,
   ShieldCheck,
 } from 'lucide-react'
@@ -135,6 +137,8 @@ const tools = [
 
 // Remount this boundary on navigation, even while the next lazy module is loading.
 class ToolBoundary extends Component<{ children: ReactNode }> {
+  static contextType = TextContext
+  declare context: typeof english
   state = { failed: false }
   static getDerivedStateFromError() {
     return { failed: true }
@@ -143,10 +147,10 @@ class ToolBoundary extends Component<{ children: ReactNode }> {
     if (!this.state.failed) return this.props.children
     return (
       <section role="alert">
-        <h1>工具暂时无法打开</h1>
-        <p>请检查网络后重新加载，或从导航切换到其他工具。</p>
+        <h1>{this.context('工具暂时无法打开')}</h1>
+        <p>{this.context('请检查网络后重新加载，或从导航切换到其他工具。')}</p>
         <button className="primary" onClick={() => location.reload()}>
-          重新加载页面
+          {this.context('重新加载页面')}
         </button>
       </section>
     )
@@ -157,11 +161,28 @@ function currentTool() {
   return tools.find((t) => location.hash === '#/' + t.id) ?? tools[0]
 }
 function App() {
+  const [language, setLanguage] = useState(initialLanguage)
+  const isEnglish = language === 'en'
+  const languageHint = isEnglish ? '切换到中文' : 'Switch to English'
+  const t = isEnglish ? english : original
+  function switchLanguage() {
+    const next = isEnglish ? 'zh-CN' : 'en'
+    setLanguage(next)
+    try {
+      localStorage.setItem(languageKey, next)
+    } catch {
+      /* Keep the choice in memory. */
+    }
+  }
+
   const [tool, setTool] = useState(currentTool)
   const [open, setOpen] = useState(false)
   const [guarded, setGuarded] = useState(false)
   useEffect(() => {
-    document.title = tool.title + ' · Tools'
+    document.documentElement.lang = language
+    document.title = t(tool.title) + ' · Tools'
+  }, [tool, language, t])
+  useEffect(() => {
     const path = '#/' + tool.id
     if (location.hash !== path) history.replaceState(null, '', path)
     const route = () => {
@@ -169,9 +190,11 @@ function App() {
         currentTool() !== tool &&
         guarded &&
         !confirm(
-          tool.group === '链上交互'
-            ? '离开会暂停交易跟踪。本地保留恢复进度，钱包请求和链上交易仍可能继续。确定离开吗？'
-            : '离开会清空当前钱包及密钥，确定继续吗？',
+          t(
+            tool.group === '链上交互'
+              ? '离开会暂停交易跟踪。本地保留恢复进度，钱包请求和链上交易仍可能继续。确定离开吗？'
+              : '离开会清空当前钱包及密钥，确定继续吗？',
+          ),
         )
       ) {
         history.replaceState(null, '', path)
@@ -184,9 +207,9 @@ function App() {
     }
     window.addEventListener('hashchange', route)
     return () => window.removeEventListener('hashchange', route)
-  }, [tool, guarded])
+  }, [tool, guarded, t])
   return (
-    <>
+    <TextContext.Provider value={t}>
       <aside
         onKeyDown={(e) => {
           if (e.key === 'Escape') setOpen(false)
@@ -195,25 +218,35 @@ function App() {
         <div className="brand">
           <img src={mark} alt="" /> Tools
           <button
+            className="icon language"
+            type="button"
+            lang={isEnglish ? 'zh-CN' : 'en'}
+            aria-label={languageHint}
+            title={languageHint}
+            onClick={switchLanguage}
+          >
+            <Languages aria-hidden="true" />
+          </button>
+          <button
             className="icon menu"
             aria-expanded={open}
-            aria-label="工具导航"
+            aria-label={t('工具导航')}
             onClick={() => setOpen(!open)}
           >
             {open ? <X /> : <Menu />}
           </button>
         </div>
-        <nav className={open ? 'open' : ''} aria-label="工具">
+        <nav className={open ? 'open' : ''} aria-label={t('工具')}>
           {tools.map(({ group, id, title, icon: Icon }, index) => (
             <Fragment key={id}>
-              {tools[index - 1]?.group !== group && <div className="nav-title">{group}</div>}
+              {tools[index - 1]?.group !== group && <div className="nav-title">{t(group)}</div>}
               <a
                 href={'#/' + id}
                 onClick={() => setOpen(false)}
                 aria-current={id === tool.id ? 'page' : undefined}
               >
                 <Icon />
-                {title}
+                {t(title)}
               </a>
             </Fragment>
           ))}
@@ -223,29 +256,29 @@ function App() {
             <>
               <Network />
               {tool.id === 'ens'
-                ? 'ENS 只读查询'
+                ? t('ENS 只读查询')
                 : tool.id === 'gas'
-                  ? '主网 Gas 只读查询'
+                  ? t('主网 Gas 只读查询')
                   : tool.id === 'ens-upgrade'
-                    ? '主网查询与钱包迁移'
-                    : '通过钱包访问主网'}
+                    ? t('主网查询与钱包迁移')
+                    : t('通过钱包访问主网')}
             </>
           ) : (
             <>
               <ShieldCheck />
-              浏览器本地计算
+              {t('浏览器本地计算')}
             </>
           )}
         </div>
       </aside>
       <main>
         <ToolBoundary key={tool.id}>
-          <Suspense fallback={<p>加载中…</p>}>
+          <Suspense fallback={<p>{t('加载中…')}</p>}>
             <tool.Page onSession={setGuarded} />
           </Suspense>
         </ToolBoundary>
       </main>
-    </>
+    </TextContext.Provider>
   )
 }
 createRoot(document.getElementById('root')!).render(

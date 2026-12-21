@@ -1,3 +1,4 @@
+import { useText } from './language'
 import { ExternalLink } from 'lucide-react'
 import { CopyButton } from './Controls'
 import { validTransactionHash } from '../chain/transactionSession'
@@ -6,6 +7,8 @@ export function shortenTransactionHash(hash: string) {
   return validTransactionHash(hash) ? hash.slice(0, 10) + '…' + hash.slice(-8) : hash
 }
 export function TransactionHashLink({ hash }: { hash: string }) {
+  const t = useText()
+
   if (!validTransactionHash(hash)) return <code>{hash}</code>
   return (
     <a
@@ -14,7 +17,7 @@ export function TransactionHashLink({ hash }: { hash: string }) {
       target="_blank"
       rel="noopener noreferrer"
       title={hash}
-      aria-label={'在 Etherscan 查看交易 ' + hash}
+      aria-label={t('在 Etherscan 查看交易 ' + hash)}
     >
       <span>{shortenTransactionHash(hash)}</span>
       <ExternalLink />
@@ -22,10 +25,12 @@ export function TransactionHashLink({ hash }: { hash: string }) {
   )
 }
 export function TransactionHash({ hash }: { hash: string }) {
+  const t = useText()
+
   return (
     <span className="transaction-hash">
       <TransactionHashLink hash={hash} />
-      <CopyButton compact label="复制交易哈希" value={hash} />
+      <CopyButton compact label={t('复制交易哈希')} value={hash} />
     </span>
   )
 }
