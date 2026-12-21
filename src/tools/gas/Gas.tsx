@@ -165,7 +165,9 @@ function Estimates({
             <>
               <strong>ETH/USD · ${formatUnits(spot.answer, 8)}</strong>
               <span>
-                Chainlink · {new Date(spot.timestamp).toLocaleString(locale)} {t('更新')}
+                Chainlink · {locale === 'en' && 'Updated '}
+                {new Date(spot.timestamp).toLocaleString(locale)}
+                {locale === 'zh-CN' && ' 更新'}
               </span>
             </>
           ) : (

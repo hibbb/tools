@@ -1,4 +1,4 @@
-import { useText } from '../../ui/language'
+import { useLocale, countText, useText } from '../../ui/language'
 import { useState } from 'react'
 import { formatUnits } from 'viem'
 import { Header, CopyButton } from '../../ui/Controls'
@@ -10,6 +10,7 @@ import styles from './Balances.module.css'
 
 export default function Balances() {
   const t = useText()
+  const locale = useLocale()
 
   const [mode, setMode] = useState<'eth' | 'token'>('eth')
   const [contract, setContract] = useState('')
@@ -71,7 +72,12 @@ export default function Balances() {
           <div className="row">
             <p>
               {parsed.value
-                ? t(`${parsed.value.list.length} 个地址 · 已去重 ${parsed.value.duplicates} 项`)
+                ? locale === 'en'
+                  ? countText(t, parsed.value.list.length, '个地址', 'address', 'addresses') +
+                    ' · ' +
+                    countText(t, parsed.value.duplicates, '项', 'duplicate') +
+                    ' removed'
+                  : `${parsed.value.list.length} 个地址 · 已去重 ${parsed.value.duplicates} 项`
                 : t('最多 100 个不同地址')}
             </p>
             <button className="quiet" onClick={() => setInput('')}>

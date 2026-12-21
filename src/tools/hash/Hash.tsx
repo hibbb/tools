@@ -1,4 +1,4 @@
-import { useText } from '../../ui/language'
+import { countText, useText } from '../../ui/language'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Header } from '../../ui/Controls'
 import { css, Modes, Notice, Result, Workbench } from '../../ui/Workbench'
@@ -83,7 +83,9 @@ export default function Hash() {
           <div className="row">
             <h2>{mode === 'file' ? t('选择文件') : t('输入数据')}</h2>
             <span className={css.chip}>
-              {size === undefined ? '—' : t(size.toLocaleString() + ' 字节')}
+              {size === undefined
+                ? '—'
+                : countText(t, size, '字节', 'byte', 'bytes', size.toLocaleString())}
             </span>
           </div>
           {mode === 'file' ? (

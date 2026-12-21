@@ -40,3 +40,15 @@ export function useLocale(): Language {
 export function useText() {
   return useContext(TextContext)
 }
+
+// Format UI counts only. Raw numbers and values used for copying stay unchanged.
+export function countText(
+  t: typeof english,
+  count: number,
+  unit: string,
+  singular: string,
+  plural = singular + 's',
+  numberText = String(count),
+) {
+  return numberText + ' ' + (t === english ? (count === 1 ? singular : plural) : unit)
+}

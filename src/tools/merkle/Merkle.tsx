@@ -1,10 +1,15 @@
-import { useText } from '../../ui/language'
+import { countText, useText } from '../../ui/language'
 import { useState } from 'react'
 import { Header, Select, CopyButton } from '../../ui/Controls'
 import { Workbench, Result, Notice, Modes } from '../../ui/Workbench'
 import { attempt } from '../../chain/inputs'
 import { build, verify, type Mode } from './tree'
 
+function leafLabel(value: string, index: number) {
+  const [leaf, amount] = value.split(/\s*,\s*|\s+/)
+  const short = leaf!.slice(0, 6) + '…' + leaf!.slice(-4)
+  return '#' + (index + 1) + ' · ' + short + (amount ? ' · ' + amount : '')
+}
 const example = [1, 2, 3].map((i) => '0x' + String(i).padStart(40, '0') + ', ' + i * 100).join('\n')
 
 export default function Merkle() {
@@ -121,16 +126,14 @@ export default function Merkle() {
             {tree && entry && (
               <section>
                 <div className="row">
-                  <h2>
-                    {tree.entries.length} {t('个叶子')}
-                  </h2>
+                  <h2>{countText(t, tree.entries.length, '个叶子', 'leaf', 'leaves')}</h2>
                   <CopyButton label={t('复制完整 JSON')} value={JSON.stringify(tree, null, 2)} />
                 </div>
                 <Result label="Merkle Root" value={tree.root} />
                 <Select
                   name={t('选择叶子')}
                   value={index}
-                  options={tree.entries.map(({ value }, i) => [String(i), `#${i + 1} · ${value}`])}
+                  options={tree.entries.map(({ value }, i) => [String(i), leafLabel(value, i)])}
                   onChange={setIndex}
                 />
                 <div>

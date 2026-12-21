@@ -129,3 +129,15 @@
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
+
+@media (max-width: 580px) {
+  :global(html[lang='en']) .region > span {
+    display: none;
+  }
+  :global(html[lang='en']) .region {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 400;
+  }
+}

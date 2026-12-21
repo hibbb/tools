@@ -1,4 +1,4 @@
-import { useLocale, useText } from '../../ui/language'
+import { useLocale, countText, useText } from '../../ui/language'
 import { useEffect, useRef, useState } from 'react'
 import { formatEther, getAddress, zeroAddress, type Address, type Hex } from 'viem'
 import { Header, CopyButton } from '../../ui/Controls'
@@ -209,7 +209,7 @@ function Details({ review }: { review: Review }) {
         <>
           <p>{t('新解析器由当前持有人管理，日后转让名称时权限不会自动转移。')}</p>
           <h3>
-            {t('迁移后记录 ·')} {plan.records.length} {t('条')}
+            {t('迁移后记录 ·')} {countText(t, plan.records.length, '条', 'record')}
           </h3>
           <RecordList records={plan.records} />
         </>
@@ -799,7 +799,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                   (mode === 'discard' || (info.fuses & 1) !== 0) && (
                     <>
                       <h3>
-                        {t('原解析记录 ·')} {info.records.length} {t('条')}
+                        {t('原解析记录 ·')} {countText(t, info.records.length, '条', 'record')}
                         {info.complete ? '' : t('（可能不完整）')}
                       </h3>
                       <RecordList records={info.records} />
@@ -854,7 +854,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                     <>
                       <div className={styles.inline}>
                         <p role="status">
-                          {t('已查到')} {info.records.length} {t('条记录')}
+                          {t('已查到')} {countText(t, info.records.length, '条记录', 'record')}
                           {info.complete ? '' : t(' · 可能不完整')}
                         </p>
                         <button

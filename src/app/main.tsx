@@ -34,6 +34,15 @@ import {
 import mark from './mark.svg'
 import '../styles/base.css'
 
+const shortNames: Partial<Record<string, string>> = {
+  weth: 'ETH ↔ WETH',
+  'ethereum-wallet': 'Test wallet',
+  'type-converter': 'Type converter',
+  timestamp: 'Timestamp',
+  create2: 'CREATE2',
+  hash: 'Hash',
+  abi: 'ABI codec',
+}
 const tools = [
   {
     group: '链上查询',
@@ -246,7 +255,7 @@ function App() {
                 aria-current={id === tool.id ? 'page' : undefined}
               >
                 <Icon />
-                {t(title)}
+                {isEnglish ? (shortNames[id] ?? t(title)) : title}
               </a>
             </Fragment>
           ))}

@@ -1,4 +1,4 @@
-import { useText } from '../../ui/language'
+import { countText, useLocale, useText } from '../../ui/language'
 import { useState, useMemo } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { Eraser } from 'lucide-react'
@@ -97,7 +97,9 @@ function Compare() {
       {left && right && (
         <section>
           <h2 className="status-text" data-tone={differences ? 'danger' : 'success'}>
-            {differences ? t('地址不同 · ' + differences + ' 处差异') : t('地址相同')}
+            {differences
+              ? t('地址不同 · ') + countText(t, differences, '处差异', 'difference')
+              : t('地址相同')}
           </h2>
           {differences > 0 && <p>{t('按小写比较，反色及下划线标出不同字符。')}</p>}
           <div className={styles.compare}>
@@ -113,6 +115,7 @@ function Compare() {
   )
 }
 function Batch() {
+  const locale = useLocale()
   const t = useText()
 
   const [input, setInput] = useState(''),
@@ -159,7 +162,8 @@ function Batch() {
             {data.result && <CopyButton label={t('复制全部地址')} value={data.result} />}
           </div>
           <p className="status-text" data-tone={data.invalid ? 'warning' : undefined}>
-            {t('重复')} {data.duplicates} {t('条 · 校验失败')} {data.invalid} {t('条')}
+            {t('重复')} {data.duplicates} {t('条 · 校验失败')} {data.invalid}
+            {locale === 'zh-CN' && ' 条'}
           </p>
           <textarea
             aria-label={t('提取结果')}

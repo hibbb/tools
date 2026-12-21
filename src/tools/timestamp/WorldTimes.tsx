@@ -1,4 +1,4 @@
-import { useText } from '../../ui/language'
+import { useLocale, useText } from '../../ui/language'
 import { useState } from 'react'
 import { ArrowUpRight, ChevronDown, ChevronUp } from 'lucide-react'
 import { CopyButton, Select } from '../../ui/Controls'
@@ -25,9 +25,18 @@ export function ZoneSelect({
 }) {
   const t = useText()
 
+  const locale = useLocale()
   const selected = event.zone
   const list = selected.id.startsWith('fixed:') ? [selected, ...zones] : zones
-  const options = list.map((z) => [z.id, t(zoneLabel(z))] as const)
+  const options = list.map(
+    (z) =>
+      [
+        z.id,
+        locale === 'en' && z.id.startsWith('fixed:') && !z.code.startsWith('UTC')
+          ? 'UTC' + offsetText(z.standard) + ' · ' + t(z.code) + ' · Fixed offset'
+          : t(zoneLabel(z)),
+      ] as const,
+  )
   if (event.choices) options.unshift(['', t('请选择时区')])
   return (
     <div className={css.field}>
@@ -70,7 +79,7 @@ export function Clarify({
         <button key={z.id} onClick={() => choose(z)}>
           {event.alternative
             ? t('改用' + zoneLabel(z))
-            : z.code + ' · UTC' + offsetText(z.standard)}
+            : t(z.code) + ' · UTC' + offsetText(z.standard)}
         </button>
       ))}
       {event.instants && event.ms !== undefined && (
@@ -81,7 +90,7 @@ export function Clarify({
         const china = describe(ms, beijing)
         return (
           <button key={ms} aria-pressed={event.ms === ms} onClick={() => pick(ms)}>
-            {index ? t('第二次') : t('第一次')} · {local.code} UTC{offsetText(local.offset)}{' '}
+            {index ? t('第二次') : t('第一次')} · {t(local.code)} UTC{offsetText(local.offset)}{' '}
             {t('· 北京')} {china.date} {china.time}
           </button>
         )
@@ -140,6 +149,7 @@ export function WorldTimes({
 }) {
   const t = useText()
 
+  const locale = useLocale()
   const [expanded, setExpanded] = useState(false)
   const rows = zones.filter((z) => expanded || common.includes(z.id) || z.id === source)
   return (
@@ -162,6 +172,9 @@ export function WorldTimes({
               </p>
             )
           const change = dayChange(v.wall, base)
+          const [city, region] = (locale === 'en' && z.id === 'UTC' ? 'UTC' : t(z.city)).split(
+            ' · ',
+          )
           return (
             <div className={styles.row} key={z.id}>
               <div>
@@ -171,12 +184,20 @@ export function WorldTimes({
                   title={z.id}
                   onClick={() => select(z)}
                 >
-                  {t(z.city)}
+                  <span>
+                    {city}
+                    {region && (
+                      <span className={styles.region}>
+                        <span> · </span>
+                        {region}
+                      </span>
+                    )}
+                  </span>
                   <ArrowUpRight />
                 </button>
                 <small>
                   {z.alias && z.alias !== '北京时间' ? t(z.alias) + ' · ' : ''}
-                  {v.code}
+                  {locale === 'en' && z.id === 'UTC' ? t(z.city) : t(v.code)}
                   {z.summer &&
                     (v.summer ? t(' · 夏令时') : v.offset === z.standard ? t(' · 标准时') : '')}
                 </small>

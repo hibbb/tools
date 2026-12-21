@@ -1,4 +1,4 @@
-import { useText } from '../../ui/language'
+import { useText, useLocale } from '../../ui/language'
 import { useState } from 'react'
 import {
   ChevronDown,
@@ -73,6 +73,7 @@ function Stepper({
 export default function Wallet({ onSession }: { onSession: (active: boolean) => void }) {
   const t = useText()
 
+  const locale = useLocale()
   const { batch, busy, secret, submit, hide, clear, error } = useWallet(onSession)
   const [words, setWords] = useState<Words>(12)
   const [fields, setFields] = useState(defaults)
@@ -341,13 +342,17 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
           <ol className={css.steps}>
             <li>
               <strong>{t('随机熵')}</strong>
-              <p>Web Crypto · {words === 12 ? 128 : 256} bit</p>
+              <p>
+                Web Crypto · {words === 12 ? 128 : 256} {locale === 'en' ? 'bits' : 'bit'}
+              </p>
               {reveal('entropy', '随机熵')}
             </li>
             <li>
               <strong>{t('助记词')}</strong>
               <p>
-                BIP-39 · {words === 12 ? 4 : 8} {t('位校验 ·')} {words} {t('个英文单词')}
+                BIP-39 · {words === 12 ? 4 : 8}
+                {locale === 'zh-CN' && ' '}
+                {t('位校验 ·')} {words} {t('个英文单词')}
               </p>
               {reveal('mnemonic', '助记词')}
             </li>

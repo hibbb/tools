@@ -1,4 +1,4 @@
-import { useText } from '../../ui/language'
+import { countText, useText } from '../../ui/language'
 import { useState } from 'react'
 import { ArrowLeftRight, ArrowRight, Eraser } from 'lucide-react'
 import { Header, CopyButton, Select } from '../../ui/Controls'
@@ -111,9 +111,7 @@ export default function Converter() {
           {error ? (
             <span role="alert">{t(error)}</span>
           ) : (
-            <span>
-              {result?.size ?? 0} {t('字节')}
-            </span>
+            <span>{countText(t, result?.size ?? 0, '字节', 'byte')}</span>
           )}
           {textOutput && (
             <label>

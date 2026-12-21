@@ -1,4 +1,4 @@
-import { useText } from '../../ui/language'
+import { useLocale, useText } from '../../ui/language'
 import { useState, useEffect, type ClipboardEvent } from 'react'
 import { Header, Select } from '../../ui/Controls'
 import { css, Modes, Result, Notice, Workbench } from '../../ui/Workbench'
@@ -77,6 +77,7 @@ function read(raw: string, format: InputFormat, source: Zone, choice?: number): 
 
 export default function Timestamp() {
   const t = useText()
+  const locale = useLocale()
 
   const [format, setFormat] = useState<InputFormat>('s')
   const [selected, setSelected] = useState<Zone>(utc)
@@ -181,7 +182,14 @@ export default function Timestamp() {
         <section>
           <Modes
             value={format}
-            options={modes}
+            options={
+              locale === 'en'
+                ? modes.map(
+                    ([key, label]) =>
+                      [key, key === 's' ? 'Unix (s)' : key === 'ms' ? 'Unix (ms)' : label] as const,
+                  )
+                : modes
+            }
             onChange={(next) => {
               if (next !== format) changeFormat(next)
             }}
@@ -214,7 +222,7 @@ export default function Timestamp() {
               <Clarify event={event} choose={chooseZone} pick={setChoice} />
               {localInfo ? (
                 <p>
-                  {t('公告当地时间 ·')} {localInfo.code} · UTC{offsetText(localInfo.offset)} ·{' '}
+                  {t('公告当地时间 ·')} {t(localInfo.code)} · UTC{offsetText(localInfo.offset)} ·{' '}
                   {localInfo.summer ? t('夏令时') : t('标准时（冬令时）')}
                 </p>
               ) : (
