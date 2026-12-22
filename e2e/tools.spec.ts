@@ -56,7 +56,7 @@ test('钱包在本地生成，修改配置后无旧输出，切换账户时隐�
     page.getByRole('link', { name: 'Web3 类型转换' }).click(),
   ])
   await expect(page).toHaveURL(/ethereum-wallet$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ethereum 测试钱包')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('测试钱包')
   page.once('dialog', (dialog) => dialog.accept())
   await button(page, '清空').click()
   await expect(page.getByText('暂无账户')).toBeVisible()
@@ -178,7 +178,7 @@ test('确认离开钱包后，即使下一页还在加载，返回也不会恢�
     await page.getByRole('link', { name: '哈希计算' }).click()
     await expect(page.getByText('加载中…')).toBeVisible()
     expect(await page.locator('ol ol li').count()).toBe(0)
-    await page.getByRole('link', { name: 'Ethereum 测试钱包' }).click()
+    await page.getByRole('link', { name: '测试钱包' }).click()
     await expect(page.getByText('暂无账户')).toBeVisible()
     await expect(button(page, '复制助记词')).toHaveCount(0)
   } finally {

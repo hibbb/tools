@@ -2,6 +2,12 @@
 
 采用语义化版本号。新增兼容功能递增次版本，兼容修复递增补丁版本，不兼容变更递增主版本。发布时同步更新 `package.json` 和本日志，在对应提交上创建 `vX.Y.Z` 附注标签。
 
+## [0.7.0](https://github.com/hibbb/tools/compare/v0.6.1...v0.7.0) · 2026-12-22
+
+- 测试钱包新增 Bitcoin，支持主网与测试网的 Legacy、Nested SegWit、Native SegWit 和 Taproot 地址，展示派生路径和生成过程。默认仍为 Ethereum。
+- 地址工具新增 Bitcoin 地址校验、二维码、地址比较及按网络分组的批量提取，支持地址与 scriptPubKey 双向转换，方便核对 ENS BTC 记录。
+- 修复 ENS 升级等页面的长文本复选框布局，复选框与首行文字对齐，后续文字在同一列换行。
+
 ## [0.6.1](https://github.com/hibbb/tools/compare/v0.6.0...v0.6.1) · 2026-12-21
 
 - 移除批量余额查询、CREATE2 地址计算器和 Merkle Tree 工具。旧链接自动回到 Gas Tracker 首页。

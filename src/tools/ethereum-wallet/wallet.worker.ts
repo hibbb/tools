@@ -1,10 +1,13 @@
 import { bytesToHex } from 'viem'
 import { derive, mnemonic, randomEntropy, revealKey } from './derive'
+import { checkParams } from './model'
 import type { Params, RequestMessage, Reply } from './model'
 
 let session: { entropy: Uint8Array; params: Params } | undefined
 
 function handle(message: RequestMessage): Reply {
+  if (message.network !== undefined) throw Error()
+  if (message.type !== 'reveal') checkParams(message.params)
   if (message.type === 'generate') {
     session?.entropy.fill(0)
     session = { entropy: randomEntropy(message.words), params: message.params }
@@ -13,6 +16,7 @@ function handle(message: RequestMessage): Reply {
   const { entropy } = session
   if (message.type === 'reveal') {
     const { field, index } = message
+    if (field === 'wif') throw Error()
     const value =
       field === 'entropy'
         ? bytesToHex(entropy)

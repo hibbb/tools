@@ -1,11 +1,13 @@
 import { countText, useLocale, useText } from '../../ui/language'
-import { useState, useMemo } from 'react'
+import { lazy, Suspense, useState, useMemo } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { Eraser } from 'lucide-react'
 import { Header, CopyButton } from '../../ui/Controls'
 import { Notice, Result, Workbench, Modes, css } from '../../ui/Workbench'
 import { address, extract } from './address'
 import styles from './Addresses.module.css'
+
+const Bitcoin = lazy(() => import('./BitcoinPanel'))
 
 function parse(input: string) {
   try {
@@ -181,18 +183,38 @@ function Batch() {
 export default function Addresses() {
   const t = useText()
 
+  const [coin, setCoin] = useState<'Ethereum' | 'Bitcoin'>('Ethereum')
+  const btc = coin === 'Bitcoin'
   const [mode, setMode] = useState<'single' | 'compare' | 'batch'>('single')
   return (
     <>
-      <Header title={t('地址工具')} subtitle={t('校验 Ethereum 地址，转换格式或逐位比较。')}>
+      <Header
+        title={t('地址工具')}
+        subtitle={t(
+          btc
+            ? '校验 Bitcoin 地址，识别网络并转换输出脚本。'
+            : '校验 Ethereum 地址，转换格式或逐位比较。',
+        )}
+      >
         <p>
           {t(
-            '允许全小写或全大写地址。混合大小写须符合 EIP-55。地址按 ABI address 规则左补 12 个零字节得到 bytes32。',
+            btc
+              ? '支持 P2PKH、P2SH、P2WPKH、P2WSH 和 P2TR。P2SH 地址无法确定内部脚本。Testnet 与 Signet 共享地址格式。'
+              : '允许全小写或全大写地址。混合大小写须符合 EIP-55。地址按 ABI address 规则左补 12 个零字节得到 bytes32。',
           )}
         </p>
         <p>{t('本工具不查询账户归属、合约状态或资金安全性。')}</p>
       </Header>
       <Workbench>
+        <Modes
+          label="币种"
+          options={[
+            ['Ethereum', 'Ethereum'],
+            ['Bitcoin', 'Bitcoin'],
+          ]}
+          value={coin}
+          onChange={setCoin}
+        />
         <Modes
           options={[
             ['single', '校验与转换'],
@@ -202,7 +224,17 @@ export default function Addresses() {
           value={mode}
           onChange={setMode}
         />
-        {mode === 'single' ? <Single /> : mode === 'compare' ? <Compare /> : <Batch />}
+        {btc ? (
+          <Suspense fallback={null}>
+            <Bitcoin mode={mode} />
+          </Suspense>
+        ) : mode === 'single' ? (
+          <Single />
+        ) : mode === 'compare' ? (
+          <Compare />
+        ) : (
+          <Batch />
+        )}
       </Workbench>
     </>
   )

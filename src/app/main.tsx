@@ -33,7 +33,6 @@ import '../styles/base.css'
 
 const shortNames: Partial<Record<string, string>> = {
   weth: 'ETH ↔ WETH',
-  'ethereum-wallet': 'Test wallet',
   'type-converter': 'Type converter',
   timestamp: 'Timestamp',
   hash: 'Hash',
@@ -57,7 +56,7 @@ const tools = [
   {
     group: '钱包与账户',
     id: 'ethereum-wallet',
-    title: 'Ethereum 测试钱包',
+    title: '测试钱包',
     icon: Wallet,
     Page: lazy(() => import('../tools/ethereum-wallet/Wallet')),
   },

@@ -1,46 +1,16 @@
-import { HDKey, HARDENED_OFFSET } from '@scure/bip32'
-import { entropyToMnemonic, mnemonicToSeedSync } from '@scure/bip39'
-import { wordlist } from '@scure/bip39/wordlists/english'
+import type { HDKey } from '@scure/bip32'
+import { mnemonicToSeedSync } from '@scure/bip39'
+import { mnemonic, child, branch as hdBranch } from './hd'
 import { privateKeyToAccount } from 'viem/accounts'
 import { bytesToHex } from 'viem'
-import { pathFor, type Params, type Words, type Account } from './model'
+import { pathFor, type Params, type Account } from './model'
 
-export function randomEntropy(words: Words) {
-  if (!globalThis.isSecureContext || !globalThis.crypto?.getRandomValues)
-    throw Error('Secure random unavailable')
-  return crypto.getRandomValues(new Uint8Array(words === 12 ? 16 : 32))
-}
-export function mnemonic(entropy: Uint8Array) {
-  return entropyToMnemonic(entropy, wordlist)
-}
+export { mnemonic, randomEntropy } from './hd'
 
-// BIP-32 libraries may skip invalid child keys. Never label a different key with the requested path.
-function child(parent: HDKey, index: number) {
-  const node = parent.deriveChild(index)
-  if (node.index !== index) {
-    node.wipePrivateData()
-    throw Error('Invalid child')
-  }
-  return node
-}
 function branch(entropy: Uint8Array, params: Params) {
   const seed = mnemonicToSeedSync(mnemonic(entropy))
   try {
-    let node = HDKey.fromMasterSeed(seed)
-    for (const index of [
-      44 + HARDENED_OFFSET,
-      60 + HARDENED_OFFSET,
-      params.account + HARDENED_OFFSET,
-      params.change,
-    ]) {
-      const parent = node
-      try {
-        node = child(parent, index)
-      } finally {
-        parent.wipePrivateData()
-      }
-    }
-    return node
+    return hdBranch(seed, params, 44, 60)
   } finally {
     seed.fill(0)
   }

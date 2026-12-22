@@ -1,8 +1,8 @@
 import { useLayoutEffect, useEffect, useRef, useState, useCallback } from 'react'
-import type { Account, Command, Params, Words, Secret, ResponseMessage } from './model'
+import type { Account, Network, Command, Params, Words, Secret, ResponseMessage } from './model'
 
 type Batch = { accounts: Account[]; words: Words; params: Params }
-export function useWallet(onSession: (active: boolean) => void) {
+export function useWallet(onSession: (active: boolean) => void, network?: Network) {
   const worker = useRef<Worker | null>(null)
   const ticket = useRef(0)
   const revealTicket = useRef(0)
@@ -61,9 +61,16 @@ export function useWallet(onSession: (active: boolean) => void) {
       setError('钱包计算失败，已清空会话。请在 HTTPS 或 localhost 下重试。')
     }
     try {
+      if (network && command.type === 'generate') {
+        worker.current?.terminate()
+        worker.current = null
+        setBatch(undefined)
+      }
       const channel =
         worker.current ??
-        new Worker(new URL('./wallet.worker.ts', import.meta.url), { type: 'module' })
+        (network
+          ? new Worker(new URL('./bitcoin.worker.ts', import.meta.url), { type: 'module' })
+          : new Worker(new URL('./wallet.worker.ts', import.meta.url), { type: 'module' }))
       worker.current = channel
       const id = ++ticket.current
       if (command.type === 'reveal') revealTicket.current = id
@@ -83,7 +90,12 @@ export function useWallet(onSession: (active: boolean) => void) {
           return
         }
         if (data.type === 'secret') {
-          if (revealTicket.current === id && !document.hidden)
+          if (
+            command.type === 'reveal' &&
+            data.field === command.field &&
+            revealTicket.current === id &&
+            !document.hidden
+          )
             setSecret({ field: data.field, value: data.value })
         } else if (command.type !== 'reveal') {
           setBatch({
@@ -94,7 +106,7 @@ export function useWallet(onSession: (active: boolean) => void) {
           onSession(true)
         }
       }
-      channel.postMessage({ ...command, id })
+      channel.postMessage({ ...command, id, network })
     } catch {
       fail()
     }

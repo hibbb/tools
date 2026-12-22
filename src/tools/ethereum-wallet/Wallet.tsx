@@ -16,11 +16,30 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { Header, CopyButton, Select } from '../../ui/Controls'
-import { defaults, validate, pathFor, type Fields, type Words, type Secret } from './model'
+import { Modes } from '../../ui/Workbench'
+import {
+  types,
+  purposes,
+  bitcoinPath,
+  type Network,
+  defaults,
+  validate,
+  pathFor,
+  type Fields,
+  type Words,
+  type Secret,
+} from './model'
 import { useWallet } from './useWallet'
+import bitcoin from './bitcoin.svg'
 import eth from './ethereum.svg'
 import css from './Wallet.module.css'
 
+const processText = {
+  44: 'P2PKH · HASH160 → Base58Check',
+  49: 'P2SH-P2WPKH · HASH160 → Redeem script → HASH160 → Base58Check',
+  84: 'P2WPKH · HASH160 → Witness v0 → Bech32',
+  86: 'P2TR · x-only → TapTweak → Witness v1 → Bech32m',
+}
 function Stepper({
   name,
   value,
@@ -74,7 +93,9 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
   const t = useText()
 
   const locale = useLocale()
-  const { batch, busy, secret, submit, hide, clear, error } = useWallet(onSession)
+  const [network, setNetwork] = useState<Network>()
+  const btc = !!network
+  const { batch, busy, secret, submit, hide, clear, error } = useWallet(onSession, network)
   const [words, setWords] = useState<Words>(12)
   const [fields, setFields] = useState(defaults)
   const [advanced, setAdvanced] = useState(false)
@@ -86,11 +107,31 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
     batch &&
     (!params ||
       batch.words !== words ||
-      pathFor(batch.params) !== pathFor(params) ||
+      batch.params.account !== params.account ||
+      batch.params.change !== params.change ||
+      batch.params.start !== params.start ||
       batch.params.count !== params.count)
   const accounts = !busy && !dirty ? batch?.accounts : undefined
   const current = accounts?.[selected] ?? accounts?.[0]
+  const purpose = current?.btc?.purpose ?? 84
+  const visible = accounts?.filter((a) => !network || a.btc?.purpose === purpose)
+  const path = params ? (network ? bitcoinPath(params, network, purpose) : pathFor(params)) : '—'
+  function switchTo(next?: Network) {
+    if (next === network) return
+    hide()
+    if ((batch || busy) && !confirm(t('切换将清空当前钱包，确定继续吗？'))) return
+    clear()
+    setExpanded(false)
+    setSelected(0)
+    setFields(defaults)
+    setNetwork(next)
+  }
   const canDerive = batch && batch.words === words && dirty
+  function clearWallet() {
+    if (batch && !confirm(t('清空后无法恢复当前钱包，确定清空吗？'))) return
+    clear()
+    setExpanded(false)
+  }
   function change(key: keyof Fields, value: string) {
     hide()
     setFields({ ...fields, [key]: value })
@@ -101,7 +142,7 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
       return
     if (canDerive) submit({ type: 'derive', params })
     else submit({ type: 'generate', words, params })
-    setSelected(0)
+    setSelected(btc ? purposes.indexOf(84) : 0)
   }
   function reveal(field: Secret, name: string) {
     if (!current) return null
@@ -112,7 +153,9 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
           className="quiet"
           data-tone={active ? undefined : 'warning'}
           onClick={() =>
-            active ? hide() : submit({ type: 'reveal', field, index: current.index })
+            active
+              ? hide()
+              : submit({ type: 'reveal', field, index: current.index, target: current })
           }
         >
           {active ? <EyeOff /> : <Eye />}
@@ -140,8 +183,12 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
   return (
     <>
       <Header
-        title={t('Ethereum 测试钱包')}
-        subtitle={t('在本地生成以太坊钱包，仅供开发与测试使用。')}
+        title={t('测试钱包')}
+        subtitle={
+          btc
+            ? t('离线派生四种 Bitcoin 单签地址，仅供测试。')
+            : t('在本地生成以太坊钱包，仅供开发与测试使用。')
+        }
       >
         <p>
           {t(
@@ -158,9 +205,51 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
             '选择账户后，在生成过程里查看助记词、公钥和私钥。离开页面或清空后无法恢复。任何获得助记词的人都能控制全部派生账户，请勿转入真实资产。',
           )}
         </p>
+        {btc && (
+          <p>
+            {t(
+              '每组按四条路径派生不同密钥。请记录路径，钱包可能跳过未使用的地址区间。Testnet 地址格式也用于 Signet。',
+            )}
+          </p>
+        )}
       </Header>
+      <div className={css.switches}>
+        <Modes
+          label={t('币种')}
+          options={
+            [
+              ['eth', 'Ethereum'],
+              ['btc', 'Bitcoin'],
+            ] as const
+          }
+          value={btc ? 'btc' : 'eth'}
+          onChange={(v) => switchTo(v === 'eth' ? undefined : (network ?? 'Mainnet'))}
+        />
+        {network && (
+          <Modes
+            label={t('网络')}
+            options={
+              [
+                ['Mainnet', 'Mainnet'],
+                ['Testnet', 'Testnet'],
+              ] as const
+            }
+            value={network}
+            onChange={switchTo}
+          />
+        )}
+      </div>
+      {network && (
+        <p className={css.warning} data-tone="danger">
+          <ShieldAlert />
+          {network} ·{' '}
+          {network === 'Mainnet'
+            ? t('仅供测试。主网地址可以接收真实 BTC，请勿转入资金。')
+            : t('仅使用测试币。切换网络将清空钱包。')}
+        </p>
+      )}
       <section className={css.hero} aria-label={t('生成配置')}>
-        <img src={eth} alt="" />
+        <img src={btc ? bitcoin : eth} alt="" />
         <fieldset disabled={busy}>
           <div className={css.controls}>
             <div>
@@ -187,7 +276,7 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
               onChange={(v) => change('start', v)}
             />
             <Stepper
-              name={t('生成数量')}
+              name={btc ? t('地址组数') : t('生成数量')}
               value={fields.count}
               min={1}
               max={20}
@@ -196,7 +285,7 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
           </div>
           <div className={css.path}>
             <GitBranch />
-            {t('派生路径')} <code>{params ? pathFor(params) : '—'}</code>
+            {t('派生路径')} <code>{btc ? (current?.path ?? path) : path}</code>
             <button
               className="quiet"
               aria-expanded={advanced}
@@ -255,32 +344,29 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
                     : t('生成测试钱包')}
             </button>
             {batch && (
-              <button
-                className="quiet"
-                data-tone="danger"
-                onClick={() => {
-                  if (confirm(t('清空后无法恢复当前钱包，确定清空吗？'))) {
-                    clear()
-                    setExpanded(false)
-                  }
-                }}
-              >
+              <button className="quiet" data-tone="danger" onClick={clearWallet}>
                 <Trash2 />
                 {t('清空')}
               </button>
             )}
           </div>
         </fieldset>
+        {busy && (
+          <button className="quiet" onClick={clearWallet}>
+            {t('取消计算')}
+          </button>
+        )}
       </section>
       <section className={css.results}>
         <div className="row">
           <h2>
-            {t('派生账户')} <span className={css.badge}>{accounts?.length ?? 0}</span>
+            {btc ? network + ' · ' + t('地址组') : t('派生账户')}{' '}
+            <span className={css.badge}>{visible?.length ?? 0}</span>
           </h2>
-          {accounts && (
+          {visible && (
             <CopyButton
-              label={t('复制全部地址')}
-              value={accounts.map((a) => a.address).join('\n')}
+              label={btc ? t('复制') + types[purpose] + ' × ' + visible.length : t('复制全部地址')}
+              value={visible.map((a) => a.address).join('\n')}
             />
           )}
         </div>
@@ -301,7 +387,12 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
             </div>
           ) : (
             accounts.map((a, i) => (
-              <div key={a.path} className={css.account} data-selected={a === current}>
+              <div
+                key={a.path}
+                className={css.account}
+                data-btc={!!a.btc}
+                data-selected={a === current}
+              >
                 <button
                   aria-pressed={a === current}
                   onClick={() => {
@@ -311,9 +402,19 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
                   }}
                 >
                   <span>#{a.index}</span>
+                  {a.btc && (
+                    <strong>
+                      {types[a.btc.purpose]} · BIP-{a.btc.purpose}
+                      <small>{a.path}</small>
+                    </strong>
+                  )}
                   <code>{a.address}</code>
                 </button>
-                <CopyButton value={a.address} label={t('复制地址')} compact />
+                <CopyButton
+                  value={a.address}
+                  label={a.btc ? t('复制') + types[a.btc.purpose] + ' #' + a.index : t('复制地址')}
+                  compact
+                />
               </div>
             ))
           )}
@@ -335,7 +436,13 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
           }}
         >
           <ListTree />
-          {t('生成过程与密钥')} {current && <span>#{current.index}</span>}
+          {t('生成过程与密钥')}{' '}
+          {current && (
+            <span>
+              #{current.index}
+              {current.btc && ' · ' + types[current.btc.purpose]}
+            </span>
+          )}
           <ChevronDown />
         </button>
         {expanded && (
@@ -354,22 +461,30 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
                 {locale === 'zh-CN' && ' '}
                 {t('位校验 ·')} {words} {t('个英文单词')}
               </p>
+              {btc && <p>{t('将熵与 SHA-256 校验位拼接，每 11 位对应一个英文单词。')}</p>}
               {reveal('mnemonic', '助记词')}
             </li>
             <li>
               <strong>{t('种子')}</strong>
+              {btc && <p>{t('空附加口令。种子用于生成 BIP-32 主密钥，不显示种子或主私钥。')}</p>}
               <p>{t('PBKDF2-HMAC-SHA512 · 2048 次迭代 · 64 字节')}</p>
             </li>
             <li>
               <strong>{t('派生路径')}</strong>
               <p>
-                BIP-32 / BIP-44 · <code>{current?.path ?? (params ? pathFor(params) : '—')}</code>
+                BIP-32 / BIP-{btc ? purpose : 44} · <code>{current?.path ?? path}</code>
               </p>
             </li>
             <li>
               <strong>{t('私钥与公钥')}</strong>
-              <p>{t('secp256k1 · 32 字节私钥 · 65 字节未压缩公钥')}</p>
-              {reveal('privateKey', '私钥')}
+              <p>
+                {btc
+                  ? t('secp256k1 · 32 字节私钥 · 33 字节压缩公钥')
+                  : t('secp256k1 · 32 字节私钥 · 65 字节未压缩公钥')}
+              </p>
+              {btc && <p>{t('WIF 不包含路径或脚本类型。Taproot 显示未调整的内部私钥。')}</p>}
+              {reveal('privateKey', btc ? '私钥 Hex' : '私钥')}
+              {btc && reveal('wif', 'WIF')}
               {current && (
                 <>
                   <code>{current.publicKey}</code>
@@ -378,8 +493,45 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
               )}
             </li>
             <li>
-              <strong>{t('Ethereum 地址')}</strong>
-              <p>{t('Keccak-256 末 20 字节 · EIP-55 大小写校验')}</p>
+              {btc ? (
+                <>
+                  <strong>
+                    {network} · {types[purpose]}
+                  </strong>
+                  <p>{processText[purpose]}</p>
+                  <p>
+                    {purpose === 86
+                      ? t('内部公钥经无脚本树的 TapTweak 调整，输出公钥作为 32 字节见证程序。')
+                      : 'HASH160 = RIPEMD-160(SHA-256(data))'}
+                  </p>
+                  {current?.btc && (
+                    <>
+                      {purpose === 86 && (
+                        <>
+                          <p>{t('内部公钥')}</p>
+                          <code>{current.publicKey.slice(2)}</code>
+                        </>
+                      )}
+                      {current.btc.redeem && (
+                        <>
+                          <p>Redeem script · 0014 + HASH160</p>
+                          <code>{current.btc.redeem}</code>
+                        </>
+                      )}
+                      <p>{purpose === 86 ? t('输出公钥') : 'HASH160'}</p>
+                      <code>{current.btc.program}</code>
+                      <p>scriptPubKey</p>
+                      <code>{current.btc.script}</code>
+                      <p>Bitcoin · {network}</p>
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <strong>{t('Ethereum 地址')}</strong>
+                  <p>{t('Keccak-256 末 20 字节 · EIP-55 大小写校验')}</p>
+                </>
+              )}
               {current && <code>{current.address}</code>}
             </li>
           </ol>

@@ -370,3 +370,43 @@
     font-size: 12px;
   }
 }
+.switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.account[data-btc='true'] > button {
+  display: grid;
+  grid-template-columns: auto 180px 1fr;
+  min-width: 0;
+  width: 0;
+  overflow-wrap: anywhere;
+}
+.account small {
+  display: block;
+  font: 12px var(--mono);
+  color: var(--muted);
+  margin-top: 4px;
+}
+.account[data-btc='true'] code {
+  font-size: 13px;
+  min-width: 0;
+  word-break: break-all;
+}
+.account[data-btc='true']:nth-child(4n + 5) {
+  border-top: 3px solid var(--line);
+}
+@media (max-width: 1000px) {
+  .account[data-btc='true'] > button {
+    grid-template-columns: auto 1fr;
+    gap: 8px;
+  }
+  .account[data-btc='true'] code {
+    grid-column: 1/-1;
+  }
+}
+
+.switches + .warning {
+  margin: 0 0 14px;
+}

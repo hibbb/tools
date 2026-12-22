@@ -55,6 +55,7 @@
   width: 15px;
   height: 15px;
   margin: 0;
+  margin-block-start: calc((1lh - 15px) / 2);
 }
 .work p {
   font-size: 13px;
@@ -63,16 +64,15 @@
   flex-wrap: wrap;
 }
 .modes,
-.bar,
-.check {
+.bar {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
 .work .check {
-  display: flex;
-  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
   cursor: pointer;
 }
 .bar > * {
