@@ -1,6 +1,7 @@
 import { zeroAddress, type Address } from 'viem'
 import type { Provider } from '../../wallet'
 import {
+  HistoryConflict,
   check,
   contracts as c,
   identity,
@@ -137,6 +138,7 @@ export async function inspectName(
             info.complete = !history.unsupported.length
           } catch (e) {
             signal?.throwIfAborted()
+            if (e instanceof HistoryConflict) throw e
             info.failed.push('记录历史：' + (e instanceof Error ? e.message : '查询失败'))
           }
         }

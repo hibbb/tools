@@ -85,8 +85,11 @@ async function install(page: Page, mode = '') {
                 return '0xc350'
               case 'eth_getBlockByNumber':
                 return {
-                  number: '0x10',
-                  timestamp: '0x123456',
+                  number: String(params[0]) === '0x11' ? '0x11' : '0x10',
+                  timestamp:
+                    fake.mode === 'stale-head'
+                      ? '0x1'
+                      : '0x' + Math.floor(Date.now() / 1000).toString(16),
                   hash:
                     '0x' +
                     (fake.mode === 'reorg' && String(params[0]) !== 'latest' ? 'ff' : 'aa').repeat(
@@ -111,13 +114,24 @@ async function install(page: Page, mode = '') {
                 if (fake.mode === 'reject') throw { code: 4001 }
                 if (fake.mode === 'lost') throw Error('lost')
                 return hash
+              case 'eth_getTransactionByHash': {
+                const sent = fake.sent[0]!
+                return {
+                  ...sent,
+                  hash,
+                  nonce: '0x1',
+                  input: sent.data,
+                  blockNumber: '0x11',
+                  blockHash: '0x' + 'aa'.repeat(32),
+                }
+              }
               case 'eth_getTransactionReceipt': {
                 if (fake.mode === 'receipt-chain') fake.mode = 'wrong'
                 const sent = fake.sent[0]!
                 const wrap = sent.data === '0xd0e30db0'
                 return {
                   status: '0x1',
-                  blockNumber: fake.mode === 'incomplete' ? undefined : '0x10',
+                  blockNumber: fake.mode === 'incomplete' ? undefined : '0x11',
                   blockHash: '0x' + (fake.mode === 'orphan' ? 'bb' : 'aa').repeat(32),
                   transactionHash: hash,
                   from: account,
@@ -436,7 +450,9 @@ for (const mode of ['incomplete', 'orphan', 'receipt-chain']) {
     await button(page, '确认并在钱包中签名').click()
     await expect(button(page, '重新查询')).toBeVisible()
     await expect(button(page, '预览包装')).toHaveCount(0)
-    await expect(page.getByText(/交易已上链/)).toHaveCount(0)
+    const receipt = page.getByRole('status').filter({ has: button(page, '重新查询') })
+    await expect(receipt).toContainText(/交易回执与预期不符|暂未确认结果/)
+    await expect(page.getByText(/^交易已上链/)).toHaveCount(0)
     await setMode(page, '')
     await button(page, '重新查询').click()
     await expect(page.getByText(/交易已上链/)).toBeVisible()
@@ -480,4 +496,45 @@ test('等待钱包期间切换工具，返回后恢复哈希并核验而不重�
   await button(page, '重新查询').click()
   await expect(page.getByText(/交易已上链/)).toBeVisible()
   expect(await page.evaluate(() => window.fake.sent.length)).toBe(1)
+})
+
+test('仅移除本工具损坏的进度并保留其他工具数据', async ({ page }) => {
+  await page.goto('/#/weth')
+  await page.evaluate(() => {
+    localStorage.setItem('tools:transaction:v1:weth', 'invalid')
+    localStorage.setItem('tools:transaction:v1:ens-upgrade', 'other')
+  })
+  await page.reload()
+  const clear = button(page, '移除损坏的进度')
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await clear.click()
+  await expect(clear).toBeVisible()
+  page.once('dialog', (dialog) => dialog.accept())
+  await clear.click()
+  await expect(clear).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('tools:transaction:v1:ens-upgrade'))).toBe(
+    'other',
+  )
+})
+test('补填错误哈希不覆盖钱包返回的交易哈希', async ({ page }) => {
+  await setup(page)
+  await prepare(page)
+  await setMode(page, 'orphan')
+  await button(page, '确认并在钱包中签名').click()
+  await page.locator('summary').click()
+  await page.getByLabel('钱包中的新交易哈希').fill('0x' + 'ce'.repeat(32))
+  await button(page, '重新查询').click()
+  await expect(button(page, '重新查询')).toBeVisible()
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('tools:transaction:v1:weth')!).hash),
+  ).toBe('0x' + 'ab'.repeat(32))
+  expect(await page.evaluate(() => window.fake.sent)).toHaveLength(1)
+})
+test('签名前节点落后则终止发送', async ({ page }) => {
+  await setup(page)
+  await prepare(page)
+  await setMode(page, 'stale-head')
+  await button(page, '确认并在钱包中签名').click()
+  await expect(page.getByRole('alert')).toContainText('区块时间异常')
+  expect(await page.evaluate(() => window.fake.sent)).toHaveLength(0)
 })

@@ -1,6 +1,7 @@
+import { mainnetBitcoin } from '../../chain/bitcoin'
 import { useText } from '../../ui/language'
 import type { Plan } from './inspect'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react'
 import { getAddress, zeroAddress, type Hex } from 'viem'
 import { CopyButton, Select } from '../../ui/Controls'
 import { css, Notice, Result } from '../../ui/Workbench'
@@ -80,7 +81,12 @@ export function RecordList({ records }: { records: RecordEntry[] }) {
     <div className={styles.compact}>
       {records.length ? (
         records.map((r) => (
-          <Result key={recordKey(r)} label={recordLabel(r, t)} value={display(r)} />
+          <Fragment key={recordKey(r)}>
+            <Result label={recordLabel(r, t)} value={display(r)} />
+            {r.kind === 'address' && r.coin === 0n && (
+              <Result label="BTC · Mainnet" value={mainnetBitcoin(r.value)} />
+            )}
+          </Fragment>
         ))
       ) : (
         <p>{t('本清单没有记录。')}</p>
@@ -160,6 +166,9 @@ export function RecordEditor({
   }
   return (
     <>
+      {records.some((r) => r.kind === 'address' && r.coin === 0n) && (
+        <p data-tone="warning">{t('脚本不包含网络信息，请核对原始 Bitcoin 主网收款地址。')}</p>
+      )}
       <div className={styles.recordRows}>
         {records.map((r, i) => {
           const before = original.find((row) => recordKey(row) === recordKey(r))
@@ -194,6 +203,14 @@ export function RecordEditor({
               >
                 {t('移除')}
               </button>
+              {r.kind === 'address' && r.coin === 0n && (
+                <div className={styles.recordOriginal}>
+                  <Result
+                    label="BTC · Mainnet"
+                    display={mainnetBitcoin(r.value) ?? t('未验证，勿用于收款')}
+                  />
+                </div>
+              )}
               {before && before.value !== r.value && (
                 <div className={styles.recordOriginal}>
                   <Result label={t('原始值')} tone="warning" value={display(before)} />

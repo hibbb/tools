@@ -285,7 +285,7 @@ export default function Wallet({ onSession }: { onSession: (active: boolean) => 
           </div>
           <div className={css.path}>
             <GitBranch />
-            {t('派生路径')} <code>{btc ? (current?.path ?? path) : path}</code>
+            {t(btc ? '派生路径' : '起始路径')} <code>{btc ? (current?.path ?? path) : path}</code>
             <button
               className="quiet"
               aria-expanded={advanced}

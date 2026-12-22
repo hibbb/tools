@@ -231,6 +231,8 @@ test('Subgraph 校验部署、区块、授权范围和完整性，近期 RPC 与
 // Independent approval witness in the simulated chain.
 vi.mock('./publicProvider', () => ({
   queryWorker: vi.fn(async (q) => ('graph' in q ? emptyGraph(q.hash) : [])),
+  publicProvider: {},
+  alchemyProvider: {},
   hostedApprovals: false,
 
   alchemyEnabled: false,
@@ -622,13 +624,35 @@ test('错误链、代码变更、非持有人、包装关系异常、锁定、�
     [{ holder: c.wrapper, manager: other }, /NameWrapper/],
     [{ locked: true }, /已锁定/],
     [{ reorg: true }, /区块/],
-    [{ childResolver: true }, /子名称/],
+    [{ childResolver: true }, /子名称或解析记录日志来源不一致/],
     [{ base: 10n ** 15n }, /最高网络费/],
   ] as const) {
     const { w, mode } = fixture()
     Object.assign(mode, change)
     await expect(preview(w, name.name, '')).rejects.toThrow(reason)
   }
+})
+
+test('双源一致发现子名称时，即使所有者已清除，仍须检查解析器', async () => {
+  const { w, mode } = fixture()
+  mode.childResolver = true
+  const witness = vi.mocked(queryWorker)
+  await witness.withImplementation(
+    async (q) => {
+      if ('graph' in q) return emptyGraph(q.hash)
+      if (!('recent' in q) || q.filter.address !== c.registry) return []
+      return [
+        {
+          ...log,
+          blockNumber: q.filter.toBlock,
+          topics: [parent.topics[0], name.node, parent.topics[2]],
+        },
+      ]
+    },
+    async () => {
+      await expect(preview(w, name.name, '')).rejects.toThrow(/子名称仍有所有者或解析器/)
+    },
+  )
 })
 
 test('V1 全局授权及其变化不影响迁移，V2 授权来源冲突时阻断', async () => {
@@ -735,7 +759,7 @@ test('已核实的授权只允许本次显式确认，签名前和回执均复�
   witness.mockImplementation(async (q) =>
     'graph' in q
       ? emptyGraph(q.hash)
-      : 'recent' in q && mode.operator
+      : 'recent' in q && q.filter.address === c.v2 && mode.operator
         ? [
             {
               ...log,

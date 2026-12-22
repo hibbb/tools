@@ -1,3 +1,4 @@
+import { addChain, emptyRecords } from './records'
 import { test, expect } from 'vitest'
 import {
   encodeAbiParameters,
@@ -137,4 +138,13 @@ test('Bitcoin 主网 Base58Check、Bech32、Bech32m 和 Solana 地址格式', ()
       ).failed,
     ).toBe(1)
   }
+})
+test('非收款脚本和异常长度不作为有效附加地址', () => {
+  const result = emptyRecords()
+  addChain(result, 0, '0x51024e73', true)
+  addChain(result, 501, '0x12', true)
+  expect(result.failed).toBe(2)
+  expect(result.addresses.every((r) => r.unverified)).toBe(true)
+  const btc = { ...entry, coin: 0, chain: 'btc', value: 'bc1pfeessrawgf' }
+  expect(readProfile({ ...profile, addresses: [entry, btc] }, name).failed).toBe(1)
 })

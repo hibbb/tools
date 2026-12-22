@@ -1,7 +1,7 @@
 import { addressCoins, commonSelectors } from './records'
-import { test, expect } from 'vitest'
+import { test, expect, vi } from 'vitest'
 import { padHex, zeroAddress } from 'viem'
-import { decodePlan, encodePlan } from './session'
+import { decodePlan, encodePlan, saveDraft, loadDraft } from './session'
 import { identity, prepareResolver, migration, type RecordEntry } from './contracts'
 import type { ReceiptPlan } from './inspect'
 const owner = '0x0000000000000000000000000000000000000011'
@@ -50,4 +50,33 @@ test('恢复记录只保存公开确认数据，从固定合约及记录重建�
   expect(decodePlan(encodePlan(migrate))).toEqual({ ...migrate, delegate: undefined })
   expect(() => decodePlan({ ...stored, nextResolver: zeroAddress })).toThrow()
   expect(() => decodePlan({ ...stored, destination: manager })).toThrow()
+})
+test('读取和相同内容不续期，到期移除草稿但不删除交易', () => {
+  const day = 86400000
+  const items = new Map<string, string>([['transaction', 'pending']])
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => items.set(k, v),
+    removeItem: (k: string) => items.delete(k),
+  })
+  const now = Date.now()
+  const time = vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    const draft = { input: 'example.eth', mode: 'preserve' as const, entries: records, proof: '' }
+    saveDraft(draft)
+    time.mockReturnValue(now + 6 * day)
+    expect(loadDraft()).toEqual(draft)
+    saveDraft(draft)
+    time.mockReturnValue(now + 7 * day)
+    expect(loadDraft()).toBeUndefined()
+    expect([...items.keys()]).toEqual(['transaction'])
+    saveDraft(draft)
+    time.mockReturnValue(now + 8 * day)
+    saveDraft({ ...draft, input: 'other.eth' })
+    time.mockReturnValue(now + 14 * day)
+    expect(loadDraft()?.input).toBe('other.eth')
+  } finally {
+    time.mockRestore()
+    vi.unstubAllGlobals()
+  }
 })

@@ -41,7 +41,9 @@ function fixture(walletFails = false) {
                     query.filter.address === contracts.v2
                       ? '0x5b'
                       : 'recent' in query
-                        ? '0x45'
+                        ? query.filter.fromBlock === '0x65'
+                          ? '0x65'
+                          : '0x45'
                         : '0x44',
                   ),
                   address: query.filter.address,
@@ -53,63 +55,58 @@ function fixture(walletFails = false) {
       }
     },
   )
-  const rpc = vi.fn(async (method: string) => {
+  const rpc = vi.fn(async (method: string, params?: unknown[]) => {
     if (method === 'eth_getBlockByNumber') return { hash, number: '0x44', timestamp: '0x10' }
     if (walletFails) throw Error('wallet does not support logs')
-    return [event('0x45')]
+    const range = params?.[0] as Query['filter']
+    return [event(range.toBlock === '0x44' ? '0x44' : range.fromBlock === '0x65' ? '0x65' : '0x45')]
   })
   const s = { block: { number: 100n, tag: '0x64', hash: headHash }, rpc } as unknown as Snapshot
   return { queries, rpc, s }
 }
 afterEach(() => vi.unstubAllGlobals())
 
-test.each([false, true])('索引落后时无遗漏地合并历史和最近区块（RPC 失败 %s）', async (fails) => {
-  const { queries, rpc, s } = fixture(fails)
-  rpc.mockRejectedValueOnce(Error('range rejected'))
+test.each([false, true])('分段核对历史与近期区间，钱包失败 %s', async (fails) => {
+  const { queries, s, rpc } = fixture(fails)
   expect(await preferredLogs(s)(filter)).toEqual([event('0x44'), event('0x45')])
   expect(queries[0]).toEqual({ filter: { ...filter, toBlock: '0x44' }, hash, source: 'blockscout' })
-  expect(rpc.mock.calls).toEqual([
-    ['eth_getLogs', [filter], 10000],
-    ['eth_getBlockByNumber', ['0x44', false]],
-    ['eth_getLogs', [{ ...filter, fromBlock: '0x45' }], 10000],
+  expect(queries.at(-1)).toMatchObject({
+    recent: true,
+    filter: { ...filter, fromBlock: '0x45' },
+    hash: headHash,
+    anchor: { tag: '0x44', hash },
+  })
+  expect(queries).toHaveLength(fails ? 4 : 2)
+  expect(rpc.mock.calls.map((c) => c[0])).toEqual([
+    'eth_getBlockByNumber',
+    'eth_getLogs',
+    'eth_getLogs',
   ])
-  if (fails)
-    expect(queries[1]).toEqual({
-      recent: true,
-      filter: { ...filter, fromBlock: '0x45' },
-      hash: headHash,
-      anchor: { tag: '0x44', hash },
-    })
-  else expect(queries).toHaveLength(1)
 })
 test('拒绝最近区间收到旧区块的事件', async () => {
   const { rpc, s } = fixture()
   rpc
-    .mockRejectedValueOnce(Error('range rejected'))
     .mockResolvedValueOnce({ hash, number: '0x44', timestamp: '0x10' })
+    .mockResolvedValueOnce([event('0x44')])
     .mockResolvedValueOnce([event('0x44')])
   await expect(preferredLogs(s)(filter)).rejects.toThrow(/历史事件不完整/)
 })
-
-test('钱包完整日志可用时无需访问索引服务', async () => {
-  const { queries, rpc, s } = fixture()
-  rpc.mockResolvedValueOnce([event('0x44'), event('0x45')])
-  expect(await preferredLogs(s)(filter)).toEqual([event('0x44'), event('0x45')])
-  expect(rpc.mock.calls).toEqual([['eth_getLogs', [filter], 10000]])
-  expect(queries).toHaveLength(0)
-})
-
-test('同高度区块哈希变化时丢弃缓存，重新读取钱包日志', async () => {
-  const { rpc, queries, s } = fixture()
+test('钱包返回空历史不能覆盖另一来源的事件', async () => {
+  const { rpc, s, queries } = fixture()
+  rpc.mockResolvedValueOnce({ hash, number: '0x44', timestamp: '0x10' }).mockResolvedValueOnce([])
   const cache = newHistoryCache()
-  rpc.mockResolvedValueOnce([event('0x44')])
+  await expect(preferredLogs(s, cache)(filter)).rejects.toThrow(/来源不一致/)
+  expect(cache.prefixes.size).toBe(0)
+  expect(queries).toHaveLength(1)
+})
+test('同高度区块哈希变化时废弃整个快照', async () => {
+  const { s } = fixture()
+  const cache = newHistoryCache()
   await preferredLogs(s, cache)(filter)
-  rpc.mockClear()
-  rpc.mockResolvedValueOnce([event('0x45')])
-  const reorg = { ...s, block: { ...s.block, hash } }
-  expect(await preferredLogs(reorg, cache)(filter)).toEqual([event('0x45')])
-  expect(rpc.mock.calls).toEqual([['eth_getLogs', [filter], 10000]])
-  expect(queries).toHaveLength(0)
+  await expect(preferredLogs({ ...s, block: { ...s.block, hash } }, cache)(filter)).rejects.toThrow(
+    /快照/,
+  )
+  expect(cache.prefixes.size).toBe(0)
 })
 test('取消钱包日志查询后不启动备用索引服务', async () => {
   const { queries, rpc, s } = fixture()
@@ -126,9 +123,8 @@ test('取消钱包日志查询后不启动备用索引服务', async () => {
 test('完整历史缓存由区块哈希锁定，签名前只补查新增区块', async () => {
   const { rpc, queries, s } = fixture()
   const cache = newHistoryCache()
-  rpc.mockRejectedValueOnce(Error('range rejected'))
   expect(await preferredLogs(s, cache)(filter)).toEqual([event('0x44'), event('0x45')])
-  expect(queries).toHaveLength(1)
+  expect(queries).toHaveLength(2)
   rpc.mockClear()
   expect(await preferredLogs(s, cache)(filter)).toEqual([event('0x44'), event('0x45')])
   expect(rpc).not.toHaveBeenCalled()
@@ -143,7 +139,7 @@ test('完整历史缓存由区块哈希锁定，签名前只补查新增区块',
     event('0x45'),
     event('0x65'),
   ])
-  expect(queries).toHaveLength(1)
+  expect(queries).toHaveLength(3)
   expect(rpc.mock.calls).toEqual([
     ['eth_getBlockByNumber', ['0x64', false]],
     ['eth_getLogs', [{ ...filter, fromBlock: '0x65', toBlock: '0x65' }], 10000],

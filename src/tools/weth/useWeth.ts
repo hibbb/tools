@@ -1,3 +1,4 @@
+import type { Hex } from 'viem'
 import { useText } from '../../ui/language'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { transactionHash, type TransactionSession } from '../../chain/transactionSession'
@@ -15,6 +16,7 @@ import {
 import { useWalletConnection, WalletError, type Provider, type WalletOption } from '../../wallet'
 
 type Tracking = {
+  candidate?: Hex
   provider?: Provider
   session: TransactionSession<Intent>
   status: 'pending' | 'paused' | 'success' | 'failed' | 'unknown'
@@ -161,7 +163,7 @@ export function useWeth(onSession: (active: boolean) => void) {
   function send() {
     if (!connection || !review) return
     return run('重新核验中', async (valid) => {
-      const tx = await preflight(connection, review)
+      const { tx, after } = await preflight(connection, review)
       if (!valid() || document.hidden || location.hash !== '#/weth')
         throw new CheckError('页面状态已变化，请重新预览。')
       const { provider } = connection
@@ -171,11 +173,17 @@ export function useWeth(onSession: (active: boolean) => void) {
           account: review.account,
           direction: review.direction,
           amount: review.amount,
+          after,
         })
       } catch (e) {
         throw new CheckError(e instanceof Error ? e.message : '无法保存本地交易进度。')
       }
-      if (!valid() || document.hidden || location.hash !== '#/weth') {
+      if (
+        !valid() ||
+        Date.now() >= review.expires ||
+        document.hidden ||
+        location.hash !== '#/weth'
+      ) {
         wethSessions.cancel(saved)
         throw new CheckError('页面状态已变化，请重新预览。')
       }
@@ -208,17 +216,35 @@ export function useWeth(onSession: (active: boolean) => void) {
   }
 
   useEffect(() => {
-    if (!tracking || tracking.status !== 'pending' || !tracking.session.hash || !tracking.provider)
+    if (
+      !tracking ||
+      tracking.status !== 'pending' ||
+      !(tracking.candidate ?? tracking.session.hash) ||
+      !tracking.provider
+    )
       return
-    const hash = tracking.session.hash,
+    const hash = (tracking.candidate ?? tracking.session.hash)!,
       provider = tracking.provider
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
     let attempts = 0
+    let saved = tracking.session
     const check = async () => {
       try {
-        const status = await checkReceipt(provider, hash, tracking.session.payload)
+        const status = await checkReceipt(provider, hash, saved.payload, saved.hash, (nonce) => {
+          if (stopped) return
+          saved = wethSessions.update(
+            { ...saved, payload: { ...saved.payload, nonce } },
+            'pending',
+            hash,
+          )
+        })
         if (stopped) return
+        if (status === 'unbound') {
+          setTracking({ ...tracking, candidate: hash, status: 'paused' })
+          setError('无法核对原交易的 nonce，请在钱包中核实原交易和替换交易，勿重复发送。')
+          return
+        }
         if (status === 'pending' && ++attempts < 24) {
           timer = setTimeout(check, 5000)
           return
@@ -245,10 +271,16 @@ export function useWeth(onSession: (active: boolean) => void) {
             } catch {
               /* receipt verified */
             }
-          setTracking({ ...tracking, status: status === 'pending' ? 'paused' : status })
+          setTracking({
+            ...tracking,
+            session: status === 'success' || status === 'failed' ? { ...saved, hash } : saved,
+            candidate: undefined,
+            status: status === 'pending' ? 'paused' : status,
+          })
         }
       } catch {
-        if (!stopped) setTracking({ ...tracking, status: 'paused' })
+        if (!stopped)
+          setTracking({ ...tracking, session: saved, candidate: undefined, status: 'paused' })
       }
     }
     void check()
@@ -267,14 +299,8 @@ export function useWeth(onSession: (active: boolean) => void) {
     if (!tracking || !connection || connection.account !== tracking.session.payload.account) return
     const hash = transactionHash(hashInput.trim() || tracking.session.hash)
     if (!hash) return
-    let saved = tracking.session
-    try {
-      saved = wethSessions.update(saved, 'pending', hash)
-    } catch {
-      saved = { ...saved, hash, phase: 'pending' }
-      setError('本地保存失败，请保留交易哈希。')
-    }
-    setTracking({ ...tracking, session: saved, provider: connection.provider, status: 'pending' })
+    setError('')
+    setTracking({ ...tracking, candidate: hash, provider: connection.provider, status: 'pending' })
   }
   function discardProgress() {
     if (!tracking || !window.confirm(t('请先在钱包或区块浏览器核对交易结果。确定清除本地进度吗？')))

@@ -1,3 +1,4 @@
+import { RecoveryIssue } from '../../ui/RecoveryIssue'
 import { useLocale, countText, useText } from '../../ui/language'
 import { useEffect, useRef, useState } from 'react'
 import { formatEther, getAddress, zeroAddress, type Address, type Hex } from 'viem'
@@ -18,6 +19,7 @@ import {
   contracts,
   identity,
   UpgradeError,
+  HistoryConflict,
   PreparedResolverRequired,
   type RecordSelector,
 } from './contracts'
@@ -298,6 +300,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
         : 'discard'
       : (initial.draft?.mode ?? 'discard'),
   }))
+  const initialDraft = useRef(draft)
   const { input, mode, entries, proof } = draft
   const [needsProof, setNeedsProof] = useState(false)
   const resumeDraft = useRef(!!initial.session || !!initial.draft)
@@ -378,7 +381,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
   const disabled = !!busy || connecting || locked
   useEffect(() => {
     if (done && !prepared) clearDraft()
-    else saveDraft(draft)
+    else if (draft !== initialDraft.current) saveDraft(draft)
   }, [draft, done, prepared])
   useEffect(
     () => () => {
@@ -545,7 +548,10 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
         keys.push(...entries)
         for (const coin of tracking.session.payload.coins) keys.push({ kind: 'address', coin })
       }
-      const result = await inspectName(provider, input, discover, keys, signal)
+      const result = await inspectName(provider, input, discover, keys, signal).catch((error) => {
+        if (valid() && error instanceof HistoryConflict) setInfo(undefined)
+        throw error
+      })
       if (valid()) {
         const supports = !!supportedResolver(result.resolver)
         if (prepared && (!supports || result.status !== 'v1')) {
@@ -576,6 +582,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
           records: mode === 'preserve' ? canonicalRecords(entries) : [],
           allowPartial,
         }
+        exportRecords(choice.records)
         const result = await preview(wallet, input, proof, undefined, choice, signal)
         if (valid()) setReview(result)
       },
@@ -721,6 +728,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
           </a>
         </p>
       </Header>
+      {!tracking && <RecoveryIssue store={ensSessions} />}
       <Workbench>
         <div className={styles.layout}>
           <section>
@@ -778,6 +786,27 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                 {t('检查名称')}
               </button>
             </div>
+            {!done && !locked && input && (
+              <div className={styles.inline}>
+                <p>{t('名称及拟写入记录保存在本机，最后编辑 7 天后不再恢复。')}</p>
+                <button
+                  className="quiet"
+                  disabled={disabled || !!review}
+                  onClick={() => {
+                    if (!window.confirm(t('确定清空名称及本地草稿吗？'))) return
+                    clearDraft()
+                    resumeDraft.current = false
+                    setDraft({ input: '', entries: [], proof: '', mode: 'discard' })
+                    setInfo(undefined)
+                    setExtraSelectors([])
+                    setNeedsProof(false)
+                    clear()
+                  }}
+                >
+                  {t('清空草稿')}
+                </button>
+              </div>
+            )}
             {normalized && normalized !== input && (
               <p>
                 {t('规范化名称 ·')} <bdi>{normalized}</bdi>

@@ -2,7 +2,7 @@ import { useLocale, useText } from '../ui/language'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { WalletPicker, type WalletOption } from '../wallet'
 import { css, Notice } from '../ui/Workbench'
-import { QueryError, snapshot, type Query, type Block } from './read'
+import { freshHead, maxHeadAge, QueryError, snapshot, type Query, type Block } from './read'
 
 type Props<T> = {
   query: Query<T>
@@ -38,6 +38,22 @@ export function Mainnet<T>({
   const active = useRef<AbortController | undefined>(undefined)
   const current = state?.identity === identity ? state : undefined
   const result = current?.result
+  useEffect(() => {
+    if (!result) return
+    function expire() {
+      if (!freshHead(result!.block.timestamp)) {
+        setState((prev) =>
+          prev?.result === result ? { identity, error: '节点区块已过期，请重新查询。' } : prev,
+        )
+      }
+    }
+    const timer = setTimeout(expire, Math.max(0, result.block.timestamp + maxHeadAge - Date.now()))
+    document.addEventListener('visibilitychange', expire)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', expire)
+    }
+  }, [identity, result])
   function stop() {
     active.current?.abort()
     active.current = undefined

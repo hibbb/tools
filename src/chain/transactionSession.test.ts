@@ -58,3 +58,52 @@ test('已准备阶段允许同一记录继续，拒签恢复原部署进度', as
   store.cancel(second, prepared)
   expect(store.read()).toEqual(prepared)
 })
+test('写前拒绝不可恢复记录，只允许删除已损坏的同工具条目', async () => {
+  const storage = memory()
+  const store = transactionStore(
+    'example',
+    (v) => (v === 'bad' ? null : v),
+    decode,
+    () => storage,
+  )
+  await expect(store.begin('bad')).rejects.toThrow()
+  expect(storage.length).toBe(0)
+  storage.setItem('tools:transaction:v1:example', '{')
+  storage.setItem('unrelated', 'other')
+  expect(store.inspect().issue).toBe('damaged')
+  await expect(store.begin('ok')).rejects.toThrow()
+  store.removeDamaged()
+  expect(storage.getItem('unrelated')).toBe('other')
+  const saved = await store.begin('ok')
+  expect(() => store.removeDamaged()).toThrow()
+  expect(store.read()).toEqual(saved)
+  const unavailable = transactionStore(
+    'example',
+    (v) => v,
+    decode,
+    () => {
+      throw Error()
+    },
+  )
+  expect(unavailable.inspect().issue).toBe('unavailable')
+  expect(() => unavailable.removeDamaged()).toThrow()
+})
+test('存储超限或恢复失败时保留原有进度，不允许重复发起', async () => {
+  const storage = memory()
+  const store = transactionStore(
+    'test',
+    (v) => v,
+    decode,
+    () => storage,
+  )
+  await expect(store.begin('a'.repeat(150000))).rejects.toThrow()
+  const prepared = store.update(await store.begin('prepare'), 'prepared', hash)
+  const awaiting = await store.begin('migrate', prepared.id)
+  storage.setItem = () => {
+    throw new Error('quota')
+  }
+  expect(() => store.update(awaiting, 'pending', hash)).toThrow()
+  expect(() => store.cancel(awaiting, prepared)).toThrow()
+  expect(store.read()).toEqual(awaiting)
+  await expect(store.begin('retry')).rejects.toThrow(/未完成/)
+})

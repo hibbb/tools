@@ -59,7 +59,7 @@ async function openReader(page: Page, tool: 'gas' | 'ens') {
             if (method === 'eth_getBlockByNumber')
               return {
                 number: '0x1a00000',
-                timestamp: '0x67600000',
+                timestamp: '0x' + Math.floor(Date.now() / 1000).toString(16),
                 hash: '0x' + 'f'.repeat(64),
                 baseFeePerGas: '0x3b9aca00',
               }
@@ -370,4 +370,14 @@ test('失效书签首次访问和首页内切换均回到默认路径', async ({
     '链上交互',
   ])
   await expect(page.locator('nav a')).toHaveCount(11)
+})
+
+test('钱包节点的 Gas 快照在五分钟后过期', async ({ page }) => {
+  await page.clock.install()
+  await openReader(page, 'gas')
+  await button(page, '刷新 Gas').click()
+  await expect(page.getByText('0.000042', { exact: true })).toBeVisible()
+  await page.clock.fastForward(301000)
+  await expect(page.getByText('0.000042', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toContainText('过期')
 })

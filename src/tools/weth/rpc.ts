@@ -9,11 +9,17 @@ import {
   WETH,
   type Direction,
 } from './contract'
-import { blockOf, requestRead, RpcTimeout, type Block } from '../../chain/read'
+import { freshHead, blockOf, requestRead, RpcTimeout, type Block } from '../../chain/read'
 import { transactionPreviewLifetime } from '../../chain/transactionTiming'
 import { accountOf, type Wallet, type Provider } from '../../wallet'
 
-export type Intent = { account: Address; direction: Direction; amount: bigint }
+export type Intent = {
+  account: Address
+  direction: Direction
+  amount: bigint
+  after?: Hex
+  nonce?: Hex
+}
 export type Review = Intent & { gas: bigint; fee: bigint; tip: bigint; expires: number }
 
 const operations = {
@@ -26,6 +32,7 @@ const operations = {
   eth_getBlockByNumber: '读取区块基础费',
   eth_maxPriorityFeePerGas: '查询优先费',
   eth_gasPrice: '查询备用 Gas 价格',
+  eth_getTransactionByHash: '核对交易内容',
   eth_getTransactionReceipt: '读取交易回执',
 }
 
@@ -109,9 +116,7 @@ export class BalanceError extends CheckError {
 async function getBlock(provider: Provider, tag: string) {
   const raw = await read(provider, 'eth_getBlockByNumber', [tag, false])
   try {
-    const block = blockOf(raw)
-    if (BigInt(block.hash) === 0n) throw new Error()
-    return block
+    return blockOf(raw)
   } catch {
     throw new CheckError('节点返回的区块信息无效，请更换节点或重试。')
   }
@@ -122,12 +127,14 @@ async function verifyBlock(wallet: Wallet, block: Block) {
   if (end.number !== block.number || end.hash.toLowerCase() !== block.hash.toLowerCase())
     throw new CheckError('核验期间区块已变化，请刷新余额后重试。')
   await checkSession(wallet)
+  if (!freshHead(block.timestamp, Date.now(), 180000)) throw new CheckError('节点区块时间异常。')
 }
 
 async function readSnapshot(wallet: Wallet) {
   const { provider: p, account } = wallet
   await checkSession(wallet)
   const block = await getBlock(p, 'latest')
+  if (!freshHead(block.timestamp, Date.now(), 180000)) throw new CheckError('节点区块时间异常。')
   checkCode(await read(p, 'eth_getCode', [WETH, block.tag]))
   const [eth, weth] = await Promise.all([
     read(p, 'eth_getBalance', [account, block.tag]),
@@ -212,19 +219,72 @@ export async function preflight(wallet: Wallet, review: Review) {
   await verifyBlock(wallet, block)
   if (Date.now() >= review.expires) throw new CheckError('预览已过期，请重新预览。')
   return {
-    ...tx,
-    gas: toHex(review.gas),
-    maxFeePerGas: toHex(review.fee),
-    maxPriorityFeePerGas: toHex(review.tip),
+    after: block.tag,
+    tx: {
+      ...tx,
+      gas: toHex(review.gas),
+      maxFeePerGas: toHex(review.fee),
+      maxPriorityFeePerGas: toHex(review.tip),
+    },
   }
 }
 
-export async function checkReceipt(p: Provider, hash: Hex, intent: Intent) {
+async function matchingTransaction(p: Provider, hash: Hex, intent: Intent) {
+  const actual = (await read(p, 'eth_getTransactionByHash', [hash])) as Record<
+    string,
+    unknown
+  > | null
+  const expected = transaction(intent.account, intent.direction, intent.amount)
+  const matches = (value: unknown, target: string) =>
+    typeof value === 'string' && value.toLowerCase() === target.toLowerCase()
+  if (
+    !actual ||
+    !matches(actual.hash, hash) ||
+    !matches(actual.from, expected.from) ||
+    !matches(actual.to, WETH) ||
+    !matches(actual.input, expected.data) ||
+    quantity(actual.value) !== BigInt(expected.value) ||
+    (actual.chainId != null && quantity(actual.chainId) !== 1n) ||
+    (actual.blockNumber != null &&
+      intent.after &&
+      quantity(actual.blockNumber) <= BigInt(intent.after))
+  )
+    return
+  const nonce = toHex(quantity(actual.nonce))
+  if (intent.nonce !== undefined && intent.nonce !== nonce) return
+  return { nonce, blockHash: actual.blockHash, blockNumber: actual.blockNumber }
+}
+
+export async function checkReceipt(
+  p: Provider,
+  hash: Hex,
+  intent: Intent,
+  original: Hex | undefined,
+  remember: (nonce: Hex) => void,
+) {
   await mainnet(p)
   const receipt = await read(p, 'eth_getTransactionReceipt', [hash])
   const status = receiptStatus(receipt, hash, intent.account, intent.direction, intent.amount)
+  if (status === 'unknown') return status
+  const tx = await matchingTransaction(p, hash, intent)
+  if (!tx) return receipt === null ? 'pending' : 'unknown'
+  let unbound = false
+  if (original !== hash) {
+    const nonce =
+      intent.nonce ??
+      (original ? (await matchingTransaction(p, original, intent))?.nonce : undefined)
+    if (nonce && nonce !== tx.nonce) return 'unknown'
+    unbound = !nonce
+  }
+
   if (status === 'success' || status === 'failed') {
     const { blockNumber, blockHash } = receipt as { blockNumber: string; blockHash: string }
+    if (
+      tx.blockNumber !== blockNumber ||
+      typeof tx.blockHash !== 'string' ||
+      tx.blockHash.toLowerCase() !== blockHash.toLowerCase()
+    )
+      return 'unknown'
     const block = await getBlock(p, blockNumber)
     if (
       block.number !== BigInt(blockNumber) ||
@@ -233,5 +293,7 @@ export async function checkReceipt(p: Provider, hash: Hex, intent: Intent) {
       return 'unknown'
   }
   await mainnet(p)
+  if (unbound) return 'unbound'
+  if (status === 'pending' && !intent.nonce && original === hash) remember(tx.nonce)
   return status
 }

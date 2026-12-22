@@ -1,4 +1,4 @@
-import { blockOf, quantity, QueryError, type Query } from '../../chain/read'
+import { freshHead, maxHeadAge, blockOf, quantity, QueryError, type Query } from '../../chain/read'
 import { decodePrice, readPrice, type EthPrice } from './usd'
 
 type Prices = { base: bigint; next?: bigint; tips: bigint[]; history: bigint[]; fallback?: string }
@@ -58,7 +58,7 @@ export const readFees: Query<Prices & { spot?: EthPrice }> = async (read, block,
   return { ...fees, spot }
 }
 
-export const quoteLifetime = 5 * 60_000
+export const quoteLifetime = maxHeadAge
 export class HeadChanged extends QueryError {}
 
 // JSON-RPC 批量响应不保证顺序，按请求 ID 匹配。
@@ -77,8 +77,7 @@ export function publicFees(batch: unknown, now = Date.now()) {
   const baseFees = raw.baseFeePerGas
   if (!Array.isArray(baseFees) || baseFees.length !== 13) throw new QueryError('基础费历史不完整。')
   const block = blockOf(result(3))
-  if (block.timestamp > now + 60_000 || now - block.timestamp >= quoteLifetime)
-    throw new QueryError('节点区块时间异常。')
+  if (!freshHead(block.timestamp, now)) throw new QueryError('节点区块时间异常。')
   const number = quantity(raw.oldestBlock) + 11n
   // Two latest reads can straddle a block boundary. Retry that case only.
   if (number === block.number + 1n || number === block.number - 1n)

@@ -18,6 +18,17 @@ export function decodeIntent(raw: unknown): Intent {
     throw Error()
   const amount = BigInt(value.amount)
   if (amount <= 0n || amount >= 2n ** 256n) throw Error()
-  return { account: getAddress(value.account), direction: value.direction, amount }
+  function optionalQuantity(v: unknown) {
+    if (v === undefined) return
+    if (typeof v !== 'string' || !/^0x(?:0|[1-9a-f][0-9a-f]{0,15})$/.test(v)) throw Error()
+    return v as `0x${string}`
+  }
+  return {
+    account: getAddress(value.account),
+    direction: value.direction,
+    amount,
+    after: optionalQuantity(value.after),
+    nonce: optionalQuantity(value.nonce),
+  }
 }
 export const wethSessions = transactionStore('weth', encodeIntent, decodeIntent)

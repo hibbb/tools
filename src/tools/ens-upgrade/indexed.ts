@@ -9,6 +9,7 @@ import {
   alchemyEnabled,
   alchemyHistory,
   alchemyProvider,
+  publicProvider,
   queryWorker,
 } from './publicProvider'
 
@@ -49,6 +50,7 @@ export async function alchemyLogs(
     from = to + 1n
   }
   await verify(head)
+  if (logs.length >= 1000) throw new HistoryConflict('Alchemy 授权或历史日志不完整。')
   return filteredLogs(logs, filter)
 }
 
@@ -57,180 +59,191 @@ export async function alchemyLogs(
 type HistoryPrefix = { tag: `0x${string}`; hash: string; logs: ReturnType<typeof filteredLogs> }
 export type HistoryCache = {
   prefixes: Map<string, HistoryPrefix>
-  source: 'blockscout' | 'routescan'
+  routescanAt?: number
   alchemyUnavailable?: boolean
   walletHistoryUnavailable?: boolean
 }
 export function newHistoryCache(): HistoryCache {
-  return { prefixes: new Map(), source: 'blockscout' }
+  return { prefixes: new Map() }
 }
 
-// The Graph supplies the baseline. Only the last 10 blocks need RPC logs.
-async function verifiedApprovals(s: Snapshot, range: Parameters<GetLogs>[0]) {
-  const { signal, rpc, block: head } = s
-  check(head.number - BigInt(range.fromBlock) < 10n, 'V2 授权日志范围异常。')
-  const pending: [string, () => Promise<unknown>][] = [
-    ['钱包', () => rpc('eth_getLogs', [range], 10000)],
-    ...(alchemyEnabled || hostedApprovals
-      ? [
-          [
-            'Alchemy',
-            () => alchemyLogs(alchemyProvider, range, head, undefined, false, signal),
-          ] as [string, () => Promise<unknown>],
-        ]
-      : []),
-    ['PublicNode', () => queryWorker({ recent: true, filter: range, hash: head.hash }, signal)],
-    [
-      'dRPC',
-      () => queryWorker({ recent: true, drpc: true, filter: range, hash: head.hash }, signal),
-    ],
-  ]
+type Range = Parameters<GetLogs>[0]
+type Source = [string, () => Promise<unknown>]
+
+function logId(log: HistoryPrefix['logs'][number]) {
+  return [log.address, log.blockNumber, log.logIndex, log.transactionHash, ...log.topics, log.data]
+    .join(':')
+    .toLowerCase()
+}
+
+// A successful empty response is evidence from one source only. Never retry a conflict.
+async function corroborate(range: Range, sources: Source[], signal?: AbortSignal) {
+  const approval = range.address === contracts.v2
   const failures = new Map<string, string>()
   let first: HistoryPrefix['logs'] | undefined
-
-  for (let round = 0; round < 2; round++) {
+  for (let round = 0; round < (approval ? 2 : 1); round++) {
     if (round) await new Promise((resolve) => setTimeout(resolve, 650))
-    for (const [name, load] of pending.splice(0)) {
+    for (const [name, load] of sources.splice(0)) {
       signal?.throwIfAborted()
-      let raw: unknown
+      let raw
       try {
         raw = await load()
       } catch (e) {
         signal?.throwIfAborted()
         if (e instanceof HistoryConflict) throw e
         const reason = e instanceof UpgradeError ? e.message : '请求失败'
-        failures.set(name, reason.startsWith(name) ? reason.slice(name.length).trim() : reason)
-        if (!/超时|范围|不支持/.test(reason)) pending.push([name, load])
+        failures.set(name, reason)
+        if (approval && !/超时|范围|不支持/.test(reason)) sources.push([name, load])
         continue
       }
       failures.delete(name)
-      const rows = filteredLogs(raw, range)
+      let rows: HistoryPrefix['logs']
+      try {
+        rows = filteredLogs(raw, range)
+      } catch {
+        throw new HistoryConflict('历史事件不完整。请稍后重试、更换钱包节点，或通过 ENS App 升级。')
+      }
+      // A prepared proxy has its own deployment receipt, role and record checks.
+      if (!range.topics.length) return rows
       if (!first) {
         first = rows
         continue
       }
       const prior = first
-      const identity = (l: (typeof rows)[number]) =>
-        [l.blockNumber, l.logIndex, l.transactionHash, ...l.topics, l.data].join(':').toLowerCase()
-      check(
-        rows.length === prior.length &&
-          rows.every((row, i) => identity(row) === identity(prior[i]!)),
-        'V2 全局授权日志来源不一致，请暂停升级。',
-      )
+      if (rows.length !== prior.length || rows.some((row, i) => logId(row) !== logId(prior[i]!)))
+        throw new HistoryConflict(
+          approval
+            ? 'V2 全局授权日志来源不一致，请暂停升级。'
+            : '子名称或解析记录日志来源不一致，请重新检查。',
+        )
       return rows
     }
-    if (!pending.length) break
+    if (!sources.length) break
   }
   const detail = [...failures].map(([name, reason]) => name + ' ' + reason).join('；')
   throw new UpgradeError(
-    `无法从两个来源核对 V2 全局授权（近期 ${BigInt(range.fromBlock)}–${BigInt(range.toBlock)}）。${detail}`,
+    (approval
+      ? '无法从两个来源核对 V2 全局授权（近期 ' +
+        BigInt(range.fromBlock) +
+        '–' +
+        BigInt(range.toBlock) +
+        '）。'
+      : '历史事件未能核实，请稍后重试。') + detail,
   )
 }
 
-// Keep complete, block-anchored results so signing only needs the new suffix.
-// Only V2 approvals require corroboration when the wallet supports full history.
 export function preferredLogs(s: Snapshot, cache: HistoryCache = newHistoryCache()): GetLogs {
   const { block, rpc, signal } = s
-  const boundary = block.number > 32n ? block.number - 32n : 0n
+  const boundary = block.number - 32n
   let anchor: ReturnType<typeof blockOf> | undefined
+  async function segment(range: Range, head: Anchor, long: boolean, prior?: Anchor) {
+    const approval = range.address === contracts.v2
+    const sources: Source[] = []
+    if (!long || !cache.walletHistoryUnavailable)
+      sources.push([
+        '钱包',
+        async () => {
+          try {
+            return await rpc('eth_getLogs', [range], 10000)
+          } catch (e) {
+            if (long) cache.walletHistoryUnavailable = true
+            throw e
+          }
+        },
+      ])
+    if (long) {
+      for (const source of ['blockscout', 'routescan'] as const) {
+        sources.push([
+          source,
+          async () => {
+            if (source === 'routescan') {
+              const wait = (cache.routescanAt ?? 0) - Date.now()
+              if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+              signal?.throwIfAborted()
+            }
+            try {
+              return await queryWorker({ filter: range, hash: head.hash, source }, signal)
+            } finally {
+              if (source === 'routescan') cache.routescanAt = Date.now() + 650
+            }
+          },
+        ])
+      }
+    } else {
+      for (const drpc of [false, true]) {
+        if (!drpc && s.provider === publicProvider) continue
+        sources.push([
+          drpc ? 'dRPC' : 'PublicNode',
+          () =>
+            queryWorker(
+              { recent: true, filter: range, hash: head.hash, anchor: prior, drpc },
+              signal,
+            ),
+        ])
+      }
+    }
+    const alchemy = long
+      ? alchemyHistory && !cache.alchemyUnavailable
+      : alchemyEnabled || (approval && hostedApprovals)
+    if (alchemy && s.provider !== alchemyProvider)
+      sources.splice(approval ? 1 : 2, 0, [
+        'Alchemy',
+        async () => {
+          try {
+            return await alchemyLogs(alchemyProvider, range, head, prior, long, signal)
+          } catch (e) {
+            if (long) cache.alchemyUnavailable = true
+            throw e
+          }
+        },
+      ])
+    return corroborate(range, sources, signal)
+  }
   return async (filter) => {
     signal?.throwIfAborted()
     const from = BigInt(filter.fromBlock)
     check(filter.toBlock === block.tag && from <= block.number, '日志查询区块与预览不一致。')
-    if (filter.address === contracts.v2) return verifiedApprovals(s, filter)
+
     const id = JSON.stringify([filter.address, filter.topics, filter.fromBlock])
-    const short = block.number - from <= 32n
-    const save = (raw: unknown) => {
-      const logs = filteredLogs(raw, filter)
+    let prefix = cache.prefixes.get(id)
+    try {
+      if (filter.address === contracts.v2) {
+        check(block.number - from < 10n, 'V2 授权日志范围异常。')
+        return await segment(filter, block, false)
+      }
+      if (prefix) {
+        const height = BigInt(prefix.tag)
+        if (height < from || height > block.number || block.number - height > 128n)
+          prefix = undefined
+        else {
+          const verified =
+            height === block.number
+              ? block
+              : blockOf(await rpc('eth_getBlockByNumber', [prefix.tag, false]))
+          if (verified.tag !== prefix.tag || verified.hash !== prefix.hash)
+            throw new HistoryConflict('历史快照发生变化，请重新预览。')
+          if (height === block.number) return prefix.logs
+        }
+      }
+      if (!prefix && from < boundary) {
+        anchor ??= blockOf(await rpc('eth_getBlockByNumber', [toHex(boundary), false]))
+        check(anchor.number === boundary, '钱包节点返回了错误的历史区块。')
+        const logs = await segment({ ...filter, toBlock: anchor.tag }, anchor, true)
+        prefix = { tag: anchor.tag, hash: anchor.hash, logs }
+      }
+      const suffix = prefix ? { ...filter, fromBlock: toHex(BigInt(prefix.tag) + 1n) } : filter
+      const tail = await segment(
+        suffix,
+        block,
+        false,
+        prefix && { tag: prefix.tag, hash: prefix.hash },
+      )
+      const logs = filteredLogs([...(prefix?.logs ?? []), ...tail], filter)
       cache.prefixes.set(id, { tag: block.tag, hash: block.hash, logs })
       return logs
+    } catch (e) {
+      cache.prefixes.clear()
+      throw e
     }
-
-    let prefix = cache.prefixes.get(id)
-    if (prefix) {
-      const height = BigInt(prefix.tag)
-      if (height < from || height > block.number || block.number - height > 128n) prefix = undefined
-      else if (height === block.number) {
-        if (prefix.hash === block.hash) return prefix.logs
-        prefix = undefined
-      } else {
-        const verified = blockOf(await rpc('eth_getBlockByNumber', [prefix.tag, false]))
-        if (verified.tag !== prefix.tag || verified.hash !== prefix.hash) prefix = undefined
-      }
-      if (!prefix) cache.prefixes.delete(id)
-    }
-
-    let walletFailed = false
-    if (!prefix && (short || !cache.walletHistoryUnavailable)) {
-      try {
-        return save(await rpc('eth_getLogs', [filter], 10000))
-      } catch {
-        signal?.throwIfAborted()
-        walletFailed = short
-        if (!short) cache.walletHistoryUnavailable = true
-      }
-    }
-    if (!prefix && !short && alchemyHistory && !cache.alchemyUnavailable) {
-      try {
-        return save(await alchemyLogs(alchemyProvider, filter, block, undefined, true, signal))
-      } catch {
-        signal?.throwIfAborted()
-        cache.alchemyUnavailable = true
-      }
-    }
-    if (!prefix && !short) {
-      if (!anchor) {
-        anchor = blockOf(await rpc('eth_getBlockByNumber', [toHex(boundary), false]))
-        check(anchor.number === boundary, '钱包节点返回了错误的历史区块。')
-      }
-      const range = { ...filter, toBlock: anchor.tag }
-      const query = { filter: range, hash: anchor.hash }
-      if (cache.source === 'routescan') await new Promise((resolve) => setTimeout(resolve, 650))
-      let logs: ReturnType<typeof filteredLogs>
-      try {
-        logs = filteredLogs(await queryWorker({ ...query, source: cache.source }, signal), range)
-      } catch (error) {
-        signal?.throwIfAborted()
-        if (cache.source === 'routescan') throw error
-        cache.source = 'routescan'
-        logs = filteredLogs(await queryWorker({ ...query, source: cache.source }, signal), range)
-      }
-      prefix = { tag: anchor.tag, hash: anchor.hash, logs }
-    }
-    const suffix = {
-      ...filter,
-      fromBlock: prefix ? toHex(BigInt(prefix.tag) + 1n) : filter.fromBlock,
-    }
-    const combine = (raw: unknown) => save([...(prefix?.logs ?? []), ...filteredLogs(raw, suffix)])
-    const prefixAnchor = prefix && { tag: prefix.tag, hash: prefix.hash }
-    if (!walletFailed) {
-      let raw: unknown
-      try {
-        raw = await rpc('eth_getLogs', [suffix], 10000)
-      } catch {
-        signal?.throwIfAborted()
-      }
-      if (raw !== undefined) return combine(raw)
-    }
-    if (alchemyEnabled) {
-      try {
-        return combine(
-          await alchemyLogs(alchemyProvider, suffix, block, prefixAnchor, false, signal),
-        )
-      } catch {
-        signal?.throwIfAborted()
-      }
-    }
-    return combine(
-      await queryWorker(
-        {
-          recent: true,
-          filter: suffix,
-          hash: block.hash,
-          anchor: prefixAnchor,
-        },
-        signal,
-      ),
-    )
   }
 }

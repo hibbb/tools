@@ -1,5 +1,5 @@
-import { base58, bech32, bech32m, createBase58check } from '@scure/base'
-import { sha256 } from '@noble/hashes/sha2'
+import { base58 } from '@scure/base'
+import { decodeAddress, mainnetBitcoin } from '../../chain/bitcoin'
 import { getAddress, zeroAddress, type Address } from 'viem'
 import { account } from '../../chain/inputs'
 import { QueryError } from '../../chain/read'
@@ -28,7 +28,7 @@ export const chains = new Map([
   [0, { label: 'Bitcoin', id: 'btc' }],
   [501, { label: 'Solana', id: 'sol' }],
 ])
-export type Fields = { label: string; value: string }[]
+export type Fields = { label: string; value: string; unverified?: boolean }[]
 export type Records = {
   texts: Fields
   addresses: Fields
@@ -57,24 +57,11 @@ export function recordAddress(raw: unknown) {
   if (checksum === zeroAddress) throw new QueryError('地址记录为空。')
   return checksum
 }
-const bitcoinBase58 = createBase58check(sha256)
-function bitcoinAddress(value: string) {
-  if (value.length > 90) return false
-  if (/^[13]/.test(value)) {
-    const bytes = bitcoinBase58.decode(value)
-    return bytes.length === 21 && (bytes[0] === 0 || bytes[0] === 5)
-  }
-  // BIP-350: v0 requires Bech32, later witness versions require Bech32m.
-  const original = bech32.decodeUnsafe(value)
-  const decoded = original ?? bech32m.decodeUnsafe(value)
-  if (decoded?.prefix !== 'bc') return false
-  const [version, ...words] = decoded.words
-  if (version === undefined || version > 16 || (version === 0) !== !!original) return false
-  const length = bech32.fromWords(words).length
-  return version === 0 ? length === 20 || length === 32 : length >= 2 && length <= 40
-}
 function networkAddress(coin: number, value: string) {
-  if (coin === 0 && bitcoinAddress(value)) return value
+  if (coin === 0) {
+    const decoded = decodeAddress(value)
+    if (decoded.network === 'Mainnet') return decoded.address
+  }
   if (
     coin === 501 &&
     value.length >= 32 &&
@@ -90,6 +77,18 @@ export function addChain(result: Records, coin: number, value: string, rawBytes 
   if (!chain || coin === 60) return
   const evm = coin >= 0x80000000
   if (evm && rawBytes && value === zeroAddress) return
+  if (rawBytes && !evm) {
+    const valid = coin === 0 ? mainnetBitcoin(value) : /^0x[0-9a-f]{64}$/i.test(value)
+    if (!valid) {
+      result.failed++
+      result.addresses.push({
+        label: chain.label + ' · Hex',
+        value: recordText(value),
+        unverified: true,
+      })
+      return
+    }
+  }
   result.addresses.push({
     label: chain.label + (!evm && rawBytes ? ' · Hex' : ''),
     value: evm

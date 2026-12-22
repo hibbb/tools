@@ -63,24 +63,40 @@ export function transactionStore<T>(
       updatedAt: value.updatedAt,
     }
   }
-  function read(): TransactionSession<T> | undefined {
+  function inspect() {
+    let raw
     try {
-      const raw = storage().getItem(key)
-      return raw ? parse(raw) : undefined
+      raw = storage().getItem(key)
     } catch {
-      return undefined
+      return { issue: 'unavailable' as const }
     }
+    if (raw === null) return {}
+    try {
+      return { session: parse(raw) }
+    } catch {
+      return { issue: 'damaged' as const }
+    }
+  }
+  function read() {
+    return inspect().session
+  }
+  function removeDamaged() {
+    if (inspect().issue !== 'damaged') throw Error()
+    storage().removeItem(key)
+    notify()
   }
   function write(value: TransactionSession<T>) {
     const raw = JSON.stringify({ ...value, version: 1, payload: encode(value.payload) })
     if (raw.length > maxSize) throw Error('本地交易恢复信息过大。')
+    // Reject sessions that could lock the tool after a reload, before signing.
+    parse(raw)
     storage().setItem(key, raw)
     notify()
   }
   async function begin(payload: T, preparedId?: string): Promise<TransactionSession<T>> {
     const start = () => {
       const existingRaw = storage().getItem(key)
-      if (existingRaw) {
+      if (existingRaw !== null) {
         let existing: TransactionSession<T>
         try {
           existing = parse(existingRaw)
@@ -133,5 +149,5 @@ export function transactionStore<T>(
     if (previous?.phase === 'prepared') write(previous)
     else remove(session.id)
   }
-  return { read, begin, update, remove, cancel, subscribe }
+  return { read, inspect, removeDamaged, begin, update, remove, cancel, subscribe }
 }

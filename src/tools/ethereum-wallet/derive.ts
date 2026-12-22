@@ -38,12 +38,23 @@ export function derive(entropy: Uint8Array, params: Params): Account[] {
     parent.wipePrivateData()
   }
 }
-export function revealKey(entropy: Uint8Array, params: Params, index: number) {
+export function revealKey(entropy: Uint8Array, params: Params, target: Account) {
+  const { index } = target
   if (!Number.isInteger(index) || index < params.start || index >= params.start + params.count)
     throw Error('Invalid selection')
   const parent = branch(entropy, params)
   try {
-    return withKey(parent, index, (key) => key)
+    return withKey(parent, index, (key) => {
+      const { address, publicKey } = privateKeyToAccount(key)
+      if (
+        target.btc ||
+        target.path !== pathFor(params, index) ||
+        target.address !== address ||
+        target.publicKey !== publicKey
+      )
+        throw Error('Account mismatch')
+      return key
+    })
   } finally {
     parent.wipePrivateData()
   }

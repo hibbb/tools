@@ -13,6 +13,7 @@ import {
   type Address,
   type Hex,
 } from 'viem'
+import { mainnetBitcoin } from '../../chain/bitcoin'
 import { chains, textKeys } from '../ens/records'
 import {
   abi,
@@ -77,6 +78,7 @@ async function batch<T, R>(
     result.push(...(await Promise.allSettled(items.slice(i, i + 5).map(read))))
   return result
 }
+class UnsafeBitcoin extends Error {}
 export async function readEntry(
   s: Snapshot,
   name: Name,
@@ -97,6 +99,8 @@ export async function readEntry(
   }
   const value = decode(r, await rawCall(s, resolver, query(name, r)))
   if (value === '' || (r.kind !== 'text' && value === '0x')) return
+  if (r.kind === 'address' && r.coin === 0n && !mainnetBitcoin(value))
+    throw new UnsafeBitcoin(value)
   return canonicalRecords([{ ...r, value } as RecordEntry])[0]
 }
 export async function readEntries(
@@ -114,7 +118,11 @@ export async function readEntries(
     const r = rows[i]!
     if (r.status === 'fulfilled') {
       if (r.value) records.push(r.value)
-    } else failed.push(recordKey(unique[i]!))
+    } else
+      failed.push(
+        recordKey(unique[i]!) +
+          (r.reason instanceof UnsafeBitcoin ? ' · Bitcoin · ' + r.reason.message : ''),
+      )
   }
   return { records: canonicalRecords(records), failed }
 }

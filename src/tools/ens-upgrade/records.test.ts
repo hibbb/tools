@@ -1,5 +1,6 @@
 import { test, expect, vi } from 'vitest'
 import {
+  type Hex,
   decodeFunctionData,
   encodeAbiParameters,
   keccak256,
@@ -22,6 +23,7 @@ import {
 import {
   discoverSelectors,
   readEntry,
+  readEntries,
   ethDestination,
   defaultCoin,
   effectiveAddress,
@@ -153,4 +155,60 @@ test('默认 EVM 回退需验证真实地址和显式存储状态', async () => 
   await expect(verifyRecords(s, name, owner, fallback, [60n])).rejects.toThrow(/回退/)
   rpc.mockResolvedValueOnce([encodeAbiParameters([{ type: 'bytes' }], [zeroAddress]), owner])
   await expect(verifyRecords(s, name, owner, fallback, [60n], true)).rejects.toThrow(/实际地址/)
+})
+test('禁止 P2A、无效 Taproot 公钥、未知见证版本和非规范脚本进入迁移', async () => {
+  for (const value of [
+    '0x51024e73',
+    '0x5120' + 'ff'.repeat(32),
+    '0x5202751e',
+    '0x0014aa',
+  ] as Hex[]) {
+    const record = { kind: 'address', coin: 0n, value } as const
+    expect(() => canonicalRecords([record])).toThrow(/Bitcoin/)
+    expect(() => importRecords(JSON.stringify([{ ...record, coin: '0' }]))).toThrow(/Bitcoin/)
+    expect(() => prepareResolver(name, owner, [record])).toThrow(/Bitcoin/)
+    const rpc = async () => encodeAbiParameters([{ type: 'bytes' }], [value])
+    const result = await readEntries(
+      { rpc, block: { tag: '0x1' } } as unknown as Snapshot,
+      name,
+      c.public2,
+      [record],
+    )
+    expect(result.records).toHaveLength(0)
+    expect(result.failed[0]).toContain(value)
+  }
+})
+test('五类 Bitcoin 收款脚本从源记录到部署交易逐字节保持一致', async () => {
+  for (const value of [
+    '0x76a91462e907b15cbf27d5425399ebf6f0fb50ebb88f1888ac',
+    '0xa91462e907b15cbf27d5425399ebf6f0fb50ebb88f1887',
+    '0x0014751e76e8199196d454941c45d1b3a323f1433bd6',
+    '0x00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262',
+    '0x512079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
+  ] as const) {
+    const rpc = async () => encodeAbiParameters([{ type: 'bytes' }], [value])
+    const selector = { kind: 'address', coin: 0n } as const
+    const { records } = await readEntries(
+      { rpc, block: { tag: '0x1' } } as unknown as Snapshot,
+      name,
+      c.public2,
+      [selector],
+    )
+    const restored = importRecords(exportRecords(records))
+    expect(restored).toEqual([{ ...selector, value }])
+    const deploy = decodeFunctionData({ abi, data: prepareResolver(name, owner, restored).tx.data })
+    if (deploy.functionName !== 'deployProxy') throw Error()
+    const init = decodeFunctionData({ abi, data: deploy.args[2] })
+    if (init.functionName !== 'initialize') throw Error()
+    const write = decodeFunctionData({ abi, data: init.args[1][0]! })
+    expect(write.functionName).toBe('setAddress')
+    expect(write.args.slice(1)).toEqual([0n, value])
+  }
+})
+test('拒绝 JSON 转义后超出恢复上限的清单', () => {
+  expect(() =>
+    exportRecords(
+      ['a', 'b', 'c'].map((key) => ({ kind: 'text', key, value: '\u0000'.repeat(6000) })),
+    ),
+  ).toThrow(/过大/)
 })

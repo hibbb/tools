@@ -131,18 +131,21 @@ export type Draft = {
 export function loadDraft(): Draft | undefined {
   try {
     const raw = localStorage.getItem(draftKey)
-    if (!raw || raw.length > 100000) return
+    if (raw === null) return
+    if (!raw || raw.length > 150000) throw Error()
     const v = obj(JSON.parse(raw))
     if (
       typeof v.updatedAt !== 'number' ||
-      Date.now() - v.updatedAt > lifetime ||
+      !Number.isSafeInteger(v.updatedAt) ||
+      v.updatedAt > Date.now() ||
+      Date.now() - v.updatedAt >= lifetime ||
       typeof v.input !== 'string' ||
       (v.mode !== 'discard' && v.mode !== 'preserve') ||
       typeof v.entries !== 'string' ||
       typeof v.proof !== 'string' ||
       (v.proof !== '' && !validTransactionHash(v.proof))
     )
-      return
+      throw Error()
     return {
       input: identity(v.input).name,
       mode: v.mode,
@@ -150,6 +153,7 @@ export function loadDraft(): Draft | undefined {
       proof: transactionHash(v.proof) ?? '',
     }
   } catch {
+    clearDraft()
     return undefined
   }
 }
@@ -164,16 +168,20 @@ export function saveDraft(draft: Draft) {
       clearDraft()
       return
     }
-    localStorage.setItem(
-      draftKey,
-      JSON.stringify({
-        ...draft,
-        proof: transactionHash(draft.proof) ?? '',
-        input,
-        entries: exportRecords(draft.entries),
-        updatedAt: Date.now(),
-      }),
+    const entries = exportRecords(draft.entries)
+    const proof = transactionHash(draft.proof) ?? ''
+    const previous = loadDraft()
+    if (
+      previous &&
+      previous.input === input &&
+      previous.proof === proof &&
+      previous.mode === draft.mode &&
+      exportRecords(previous.entries) === entries
     )
+      return
+    const raw = JSON.stringify({ input, mode: draft.mode, proof, entries, updatedAt: Date.now() })
+    if (raw.length > 150000) throw Error()
+    localStorage.setItem(draftKey, raw)
   } catch {
     // An invalid or incomplete current draft must not restore an older name/record list.
     clearDraft()

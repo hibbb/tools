@@ -123,7 +123,7 @@ export async function snapshot(p: Provider, signal?: AbortSignal) {
   }
   const rpc = (method: Method, params: unknown[] = [], timeout?: number) =>
     read(p, method, params, timeout, signal)
-  return { client, call, code, verify, finish, block, rpc, signal }
+  return { provider: p, client, call, code, verify, finish, block, rpc, signal }
 }
 export type Snapshot = Awaited<ReturnType<typeof snapshot>>
 export function same(a: unknown, b: Address) {

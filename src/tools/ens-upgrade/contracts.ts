@@ -13,6 +13,7 @@ import {
   type Address,
   type Hex,
 } from 'viem'
+import { mainnetBitcoin } from '../../chain/bitcoin'
 import { packetToBytes } from 'viem/ens'
 import { ensName } from '../ens/resolve'
 import { universalResolverAddress } from '../ens/walletRecords'
@@ -199,18 +200,7 @@ export function canonicalRecords(records: RecordEntry[]): RecordEntry[] {
         }
         if (r.coin === 501n) check(r.value.length === 66, 'Solana 地址必须为 32 字节。')
         if (r.coin === 0n) {
-          const script = r.value.toLowerCase()
-          const witness = /^0x(?:00|5[1-9a-f]|60)([0-9a-f]{2})([0-9a-f]+)$/.exec(script)
-          const size = witness ? Number.parseInt(witness[1]!, 16) : 0
-          check(
-            /^0x76a914[0-9a-f]{40}88ac$|^0xa914[0-9a-f]{40}87$/.test(script) ||
-              (witness &&
-                size >= 2 &&
-                size <= 40 &&
-                witness[2]!.length === size * 2 &&
-                (!script.startsWith('0x00') || size === 20 || size === 32)),
-            'Bitcoin 地址应为有效的 scriptPubKey 字节。',
-          )
+          check(mainnetBitcoin(r.value), 'Bitcoin 收款脚本无效或不受支持，请人工核对。')
         }
       }
     }
@@ -223,13 +213,15 @@ export function canonicalRecords(records: RecordEntry[]): RecordEntry[] {
 }
 
 export function exportRecords(records: RecordEntry[]) {
-  return JSON.stringify(
+  const text = JSON.stringify(
     canonicalRecords(records).map((r) =>
       r.kind === 'address' ? { ...r, coin: r.coin.toString() } : r,
     ),
     null,
     2,
   )
+  check(text.length <= 100000, '记录清单过大。')
+  return text
 }
 export function importRecords(input: string) {
   check(input.length <= 100000, '记录清单过大。')

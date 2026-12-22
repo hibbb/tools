@@ -1,3 +1,4 @@
+import { RecoveryIssue } from '../../ui/RecoveryIssue'
 import { useText } from '../../ui/language'
 import { useEffect, useState } from 'react'
 import { ArrowDownUp, Check, ExternalLink, LoaderCircle, RefreshCw, Unplug } from 'lucide-react'
@@ -135,6 +136,7 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
           )}
         </p>
       </Header>
+      {!tracking && <RecoveryIssue store={wethSessions} />}
       <div className={css.panel}>
         <div className="row">
           <h2>
@@ -278,10 +280,16 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
             }
           >
             {tracking.status === 'success' && <Check />}{' '}
-            {tracking.status === 'pending' && !tracking.session.hash
+            {tracking.status === 'pending' && !tracking.session.hash && !tracking.candidate
               ? t('等待钱包确认。')
               : t(statusText[tracking.status])}
             {tracking.session.hash && <TransactionHash hash={tracking.session.hash} />}
+            {tracking.candidate && tracking.candidate !== tracking.session.hash && (
+              <div>
+                {t('待核对交易')}
+                <TransactionHash hash={tracking.candidate} />
+              </div>
+            )}
             {(tracking.status === 'paused' || tracking.status === 'unknown') && (
               <>
                 {!tracking.session.hash && (
@@ -298,6 +306,11 @@ export default function Weth({ onSession }: { onSession: (active: boolean) => vo
                 {tracking.session.hash && (
                   <details>
                     <summary>{t('更换交易哈希（交易被替换时）')}</summary>
+                    <p>
+                      {t(
+                        '仅核验相同 nonce、相同操作和金额的加速交易。若已取消，请先在钱包确认取消交易已上链，再清除本地进度。',
+                      )}
+                    </p>
                     <label>
                       {t('钱包中的新交易哈希')}
                       <input

@@ -7,7 +7,7 @@ const block = {
   number: '0x1a00000',
   hash: '0x' + '1'.repeat(64),
   baseFeePerGas: '0x64',
-  timestamp: '0x66cd1111',
+  timestamp: '0x' + Math.floor(Date.now() / 1000).toString(16),
 }
 const signal = new AbortController().signal
 const head = blockOf(block)
@@ -64,4 +64,13 @@ test('ENS normalization and reverse mismatch', async () => {
   await expect(
     resolve(zeroAddress)(readonlyRpc(provider(reverse, forward), signal), head, signal),
   ).rejects.toThrow(/不一致/)
+})
+test('旧区块及异常未来区块均不进入当前快照', async () => {
+  const task = vi.fn(async () => 42)
+  for (const timestamp of ['0x1', '0x' + (Math.floor(Date.now() / 1000) + 120).toString(16)]) {
+    await expect(snapshot(provider('0x1', { ...block, timestamp }), signal, task)).rejects.toThrow(
+      /区块时间/,
+    )
+  }
+  expect(task).not.toHaveBeenCalled()
 })

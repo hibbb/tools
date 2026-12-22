@@ -35,9 +35,10 @@ it('matches the published viem fixture and separates the account from the addres
   )
   expect(derive(entropy, { ...params, start: 2 })[0]).toEqual(rows[2])
   expect(Object.keys(rows[0]!).sort()).toEqual(['address', 'index', 'path', 'publicKey'])
-  const key = revealKey(entropy, params, 0)
+  const key = revealKey(entropy, params, rows[0]!)
   expect(privateKeyToAccount(key).address).toBe(rows[0]?.address)
-  expect(() => revealKey(entropy, params, 1)).toThrow()
+  for (const patch of [{ index: 1 }, { path: 'x' }, { publicKey: 'x' }, { address: 'x' }])
+    expect(() => revealKey(entropy, params, { ...rows[0]!, ...patch })).toThrow()
 })
 it('rejects invalid or overflowing batches', () => {
   for (const fields of [

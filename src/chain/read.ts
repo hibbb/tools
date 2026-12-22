@@ -69,7 +69,8 @@ export function blockOf(raw: unknown) {
     timestamp === 0n ||
     timestamp > 253402300799n ||
     typeof block?.hash !== 'string' ||
-    !/^0x[a-f0-9]{64}$/i.test(block.hash)
+    !/^0x[a-f0-9]{64}$/i.test(block.hash) ||
+    BigInt(block.hash) === 0n
   )
     throw new QueryError('节点返回的区块信息无效。')
   return {
@@ -79,6 +80,10 @@ export function blockOf(raw: unknown) {
     timestamp: Number(timestamp) * 1000,
     baseFee: block.baseFeePerGas,
   }
+}
+export const maxHeadAge = 5 * 60_000
+export function freshHead(timestamp: number, now = Date.now(), limit = maxHeadAge) {
+  return timestamp <= now + 60000 && now - timestamp < limit
 }
 export type Block = ReturnType<typeof blockOf>
 export type Query<T> = (read: Read, block: Block, signal: AbortSignal) => Promise<T>
@@ -90,10 +95,12 @@ export async function snapshot<T>(provider: Provider, signal: AbortSignal, query
   }
   await check()
   const block = blockOf(await read('eth_getBlockByNumber', ['latest', false]))
+  if (!freshHead(block.timestamp)) throw new QueryError('节点区块时间异常。')
   const value = await query(read, block, signal)
   const end = blockOf(await read('eth_getBlockByNumber', [block.tag, false]))
   if (end.number !== block.number || end.hash !== block.hash)
     throw new QueryError('查询期间区块发生变化，请重新查询。')
   await check()
+  if (!freshHead(block.timestamp)) throw new QueryError('节点区块时间异常。')
   return { value, block }
 }

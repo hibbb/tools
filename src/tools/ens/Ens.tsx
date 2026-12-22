@@ -38,9 +38,18 @@ function Details({ profile, remote = false }: { profile: Profile; remote?: boole
         <section>
           <h2>{t('其他链地址')}</h2>
           <div>
-            {profile.addresses.map((row) => (
-              <Result key={row.label} {...row} />
-            ))}
+            {profile.addresses.map((row) =>
+              row.unverified ? (
+                <Result
+                  key={row.label}
+                  tone="danger"
+                  label={row.label + ' ' + t('未验证，勿用于收款')}
+                  display={row.value}
+                />
+              ) : (
+                <Result key={row.label} {...row} />
+              ),
+            )}
           </div>
         </section>
       )}
