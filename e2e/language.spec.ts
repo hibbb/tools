@@ -153,3 +153,19 @@ test('active English navigation stays on one line at tablet widths', async ({ pa
     }
   }
 })
+
+test('version tooltip shows the deployed build in both languages', async ({ page }) => {
+  await page.goto('/#/type-converter')
+  const info = page.getByRole('button', { name: 'Version information' })
+  const tip = page.getByRole('tooltip')
+  await info.hover()
+  await expect(tip).toContainText(/Tools v\d+\.\d+\.\d+Deployment build.*\d\d:\d\d/)
+  await info.focus()
+  await page.keyboard.press('Escape')
+  await expect(tip).toHaveCount(0)
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.getByRole('button', { name: '切换到中文' }).click()
+  await page.getByRole('button', { name: '版本信息' }).click()
+  await expect(tip).toContainText('部署构建时间')
+  await expect(tip).toBeInViewport({ ratio: 1 })
+})

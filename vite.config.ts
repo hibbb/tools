@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { serveApprovals } from './api/ens-approvals.ts'
 import { alchemyProxy, localRequest } from './alchemyProxy.ts'
 import vercel from './vercel.json' with { type: 'json' }
+import pkg from './package.json' with { type: 'json' }
 
 // These Vercel sources use only regular expressions. Mirror the worker isolation in preview.
 const rules = vercel.headers.map(({ source, headers }) => ({
@@ -21,6 +22,8 @@ export default defineConfig(({ command, mode, isPreview }) => {
   const history = !!key && env.ALCHEMY_HISTORY === 'true'
   return {
     define: {
+      __TOOLS_VERSION__: JSON.stringify(pkg.version),
+      __TOOLS_BUILT_AT__: JSON.stringify(command === 'build' ? Date.now() : null),
       __TOOLS_HOSTED_APPROVALS__: JSON.stringify(hosted),
       __TOOLS_ALCHEMY_ENABLED__: JSON.stringify(!!key),
       __TOOLS_ALCHEMY_HISTORY__: JSON.stringify(history),

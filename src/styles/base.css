@@ -260,9 +260,45 @@ nav a {
 .brand img {
   width: 30px;
 }
+.brand-title {
+  display: flex;
+  align-items: center;
+  margin-right: auto;
+}
+.brand-title .version {
+  position: relative;
+  display: flex;
+  top: -9px;
+  margin-left: -3px;
+}
+.version .icon,
 .brand .language {
-  margin-left: auto;
   color: var(--muted);
+}
+.version .icon {
+  width: 24px;
+  height: 24px;
+}
+.version svg.lucide {
+  width: 12px;
+  height: 12px;
+}
+.version [role='tooltip'] {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  left: -80px;
+  width: max-content;
+  max-width: 230px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 3px 12px #483c321a;
+  font-size: 13px;
+  line-height: 1.6;
+  letter-spacing: normal;
+  font-weight: 400;
 }
 .brand .menu {
   display: none;

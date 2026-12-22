@@ -25,11 +25,60 @@ import {
   Wallet,
   Menu,
   Languages,
+  Info,
   X,
   ShieldCheck,
 } from 'lucide-react'
 import mark from './mark.svg'
 import '../styles/base.css'
+
+declare const __TOOLS_VERSION__: string
+declare const __TOOLS_BUILT_AT__: number | null
+
+function VersionInfo({ english }: { english: boolean }) {
+  const [visible, setVisible] = useState(false)
+  const label = english ? 'Version information' : '版本信息'
+  return (
+    <div className="version" onMouseLeave={() => setVisible(false)}>
+      <button
+        type="button"
+        className="icon"
+        aria-label={label}
+        aria-describedby={visible ? 'build-info' : undefined}
+        onMouseEnter={() => setVisible(true)}
+        onFocus={() => setVisible(true)}
+        onClick={() => setVisible(true)}
+        onBlur={() => setVisible(false)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') setVisible(false)
+        }}
+      >
+        <Info aria-hidden="true" />
+      </button>
+      {visible && (
+        <div id="build-info" role="tooltip">
+          Tools v{__TOOLS_VERSION__}
+          {__TOOLS_BUILT_AT__ ? (
+            <>
+              <br />
+              {english ? 'Deployment build' : '部署构建时间'}
+              <br />
+              {new Date(__TOOLS_BUILT_AT__).toLocaleString(english ? 'en-GB' : 'zh-CN', {
+                dateStyle: 'medium',
+                timeStyle: 'long',
+              })}
+            </>
+          ) : (
+            <>
+              <br />
+              {english ? 'Local development' : '本地开发'}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
 
 const shortNames: Partial<Record<string, string>> = {
   weth: 'ETH ↔ WETH',
@@ -201,7 +250,11 @@ function App() {
         }}
       >
         <div className="brand">
-          <img src={mark} alt="" /> Tools
+          <img src={mark} alt="" />
+          <div className="brand-title">
+            Tools
+            <VersionInfo english={isEnglish} />
+          </div>
           <button
             className="icon language"
             type="button"
