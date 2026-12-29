@@ -1065,13 +1065,15 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
             <section>
               <h2
                 aria-live="polite"
-                className="status-text"
+                className={tracking.status === 'paused' ? undefined : 'status-text'}
                 data-tone={
                   tracking.status === 'failed'
                     ? 'danger'
                     : done && !prepared
                       ? 'success'
-                      : 'warning'
+                      : tracking.status === 'paused'
+                        ? undefined
+                        : 'warning'
                 }
               >
                 {tracking.status === 'waiting' && tracking.session.hash && (
@@ -1091,12 +1093,17 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                         : t('迁移已完成 · 主网已最终确认')
                       : tracking.status === 'failed'
                         ? t('交易已回退')
-                        : t('交易结果待核实')}
+                        : t('交易核验已暂停')}
               </h2>
               <p>
                 <bdi>{tracking.session.payload.name.name}</bdi> ·{' '}
                 {tracking.session.payload.action === 'prepare' ? t('准备解析器') : t('迁移名称')}
               </p>
+              {tracking.status === 'paused' && tracking.session.hash && (
+                <p>
+                  {t('核验暂停不代表交易失败。请点击交易哈希查看链上状态，确认前请勿重复发送。')}
+                </p>
+              )}
               {tracking.approvals && <OperatorWarning approvals={tracking.approvals} />}
               {tracking.session.hash && (
                 <Result
@@ -1159,7 +1166,9 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                     />
                   )}
                   <label>
-                    {tracking.session.hash ? t('替换交易哈希（如有）') : t('钱包中的交易哈希')}
+                    {tracking.session.hash
+                      ? t('新交易哈希（仅在钱包中加速或替换交易后填写）')
+                      : t('钱包中的交易哈希')}
                     <input
                       value={manualHash}
                       onChange={(e) => setManualHash(e.target.value)}
@@ -1167,8 +1176,8 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
                       placeholder="0x…"
                     />
                   </label>
-                  <div>
-                    {!wallet && <p>{t('请先连接原持有人钱包，以便核验已保存交易。')}</p>}
+                  {!wallet && <p>{t('请先连接原持有人钱包，以便核验已保存交易。')}</p>}
+                  <div className={styles.inline}>
                     <button
                       className="primary"
                       disabled={

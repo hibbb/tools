@@ -159,7 +159,7 @@ export async function inclusion(p: Provider, hash: Hex, tx: Tx, signal?: AbortSi
       quantity(receipt.blockNumber) > 0n &&
       (receipt.status === '0x0' || receipt.status === '0x1') &&
       Array.isArray(receipt.logs),
-    '交易与预览不符，请在区块浏览器复查。',
+    '未能确认链上交易与预览一致。请核对交易详情后重新核验。',
   )
   const block = blockOf(
     await read(p, 'eth_getBlockByNumber', [receipt.blockNumber, false], undefined, signal),
