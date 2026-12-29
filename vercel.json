@@ -1,5 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/:tool(gas|ens|wallet|address|converter|units|time|hash|abi|weth|ens-upgrade|ethereum-wallet|addresses|type-converter|timestamp)",
+      "destination": "/index.html"
+    }
+  ],
   "headers": [
     {
       "source": "/(assets/(?:Quicksand|DMMono-Regular|DMMono-Medium)-[a-zA-Z0-9_-]+\\.woff2)",

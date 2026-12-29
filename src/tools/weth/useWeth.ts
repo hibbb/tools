@@ -1,3 +1,4 @@
+import { onTransactionPage } from '../../app/routes'
 import type { Hex } from 'viem'
 import { useText } from '../../ui/language'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -164,7 +165,7 @@ export function useWeth(onSession: (active: boolean) => void) {
     if (!connection || !review) return
     return run('重新核验中', async (valid) => {
       const { tx, after } = await preflight(connection, review)
-      if (!valid() || document.hidden || location.hash !== '#/weth')
+      if (!valid() || document.hidden || !onTransactionPage('weth'))
         throw new CheckError('页面状态已变化，请重新预览。')
       const { provider } = connection
       let saved: TransactionSession<Intent>
@@ -182,7 +183,7 @@ export function useWeth(onSession: (active: boolean) => void) {
         !valid() ||
         Date.now() >= review.expires ||
         document.hidden ||
-        location.hash !== '#/weth'
+        !onTransactionPage('weth')
       ) {
         wethSessions.cancel(saved)
         throw new CheckError('页面状态已变化，请重新预览。')

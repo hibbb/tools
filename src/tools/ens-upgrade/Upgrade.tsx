@@ -1,3 +1,4 @@
+import { onTransactionPage } from '../../app/routes'
 import { RecoveryIssue } from '../../ui/RecoveryIssue'
 import { useLocale, countText, useText } from '../../ui/language'
 import { useEffect, useRef, useState } from 'react'
@@ -593,7 +594,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
     if (!review || !wallet || !ready) return
     void run('正在重新核验', async (valid, signal, markSigning) => {
       const checked = await preview(wallet, input, proof, review, undefined, signal)
-      if (!valid() || document.hidden || location.hash !== '#/ens-upgrade')
+      if (!valid() || document.hidden || !onTransactionPage('ens-upgrade'))
         throw new UpgradeError('页面状态已变化，请重新预览。')
       const tx = request(checked, operatorConsent)
       const provider = wallet.provider
@@ -608,7 +609,7 @@ export default function Upgrade({ onSession }: { onSession: (active: boolean) =>
         !valid() ||
         Date.now() >= checked.expires ||
         document.hidden ||
-        location.hash !== '#/ens-upgrade'
+        !onTransactionPage('ens-upgrade')
       ) {
         ensSessions.cancel(saved, previous)
         throw new UpgradeError('页面状态已变化，请重新预览。')

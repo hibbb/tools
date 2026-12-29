@@ -43,7 +43,7 @@ test('English tool pages and help fit a narrow screen', async ({ page }) => {
     .evaluateAll((links) => links.map((link) => link.getAttribute('href')!))
   expect(routes).toHaveLength(11)
   for (const route of routes) {
-    await page.goto('/' + route)
+    await page.goto(route)
     await expect(page.locator('nav [aria-current]')).toHaveAttribute('href', route)
     await expect(page.locator('main h1')).toBeVisible()
     await expect.soft(page.locator('main'), route).not.toContainText(/[一-龥]/, { timeout: 200 })
@@ -108,7 +108,7 @@ test('navigation groups and byte counts', async ({ page }) => {
     'Conversions',
     'Transactions',
   ])
-  const abi = page.locator('nav a[href="#/abi"]')
+  const abi = page.locator('nav a[href="/abi"]')
   await expect(abi).toHaveText('ABI codec')
   await expect(abi.locator('xpath=preceding-sibling::div[1]')).toHaveText('Conversions')
   await abi.click()
@@ -123,7 +123,7 @@ test('English counts, UTC copy label and transaction fee warnings', async ({ pag
   await expect(page.getByRole('button', { name: 'Copy UTC time', exact: true })).toBeVisible()
   for (const route of ['weth', 'ens-upgrade']) {
     await page.goto('/#/' + route)
-    await expect(page.locator('nav [aria-current]')).toHaveAttribute('href', '#/' + route)
+    await expect(page.locator('nav [aria-current]')).toHaveAttribute('href', '/' + route)
     await page.getByRole('button', { name: 'Help' }).click()
     await expect(page.getByRole('dialog')).toContainText(
       'estimated maximum network fee exceeds 0.01 ETH',
@@ -138,7 +138,7 @@ test('active English navigation stays on one line at tablet widths', async ({ pa
   const links = page.locator('nav a')
   const routes = await links.evaluateAll((items) => items.map((link) => link.getAttribute('href')!))
   for (const route of routes) {
-    await page.goto('/' + route)
+    await page.goto(route)
     await expect(page.locator('nav [aria-current]')).toHaveAttribute('href', route)
     await expect(page.locator('main h1')).toBeVisible()
     await page.evaluate(() => document.fonts.ready)

@@ -55,7 +55,7 @@ test('钱包在本地生成，修改配置后无旧输出，切换账户时隐�
     page.waitForEvent('dialog').then((dialog) => dialog.dismiss()),
     page.getByRole('link', { name: 'Web3 类型转换' }).click(),
   ])
-  await expect(page).toHaveURL(/ethereum-wallet$/)
+  await expect(page).toHaveURL('/wallet')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('测试钱包')
   page.once('dialog', (dialog) => dialog.accept())
   await button(page, '清空').click()

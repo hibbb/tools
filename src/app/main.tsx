@@ -1,3 +1,4 @@
+import { currentPath, paths } from './routes'
 import { TextContext, english, original, languageKey, initialLanguage } from '../ui/language'
 import {
   Component,
@@ -7,6 +8,8 @@ import {
   Fragment,
   lazy,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
 } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -189,8 +192,8 @@ class ToolBoundary extends Component<{ children: ReactNode }> {
   }
 }
 
-function currentTool() {
-  return tools.find((t) => location.hash === '#/' + t.id) ?? tools[0]
+function toolAt(path: string) {
+  return tools.find((t) => paths[t.id] === path) ?? tools[0]
 }
 function App() {
   const [language, setLanguage] = useState(initialLanguage)
@@ -207,41 +210,66 @@ function App() {
     }
   }
 
-  const [tool, setTool] = useState(currentTool)
+  const [path, setPath] = useState(currentPath)
+  const tool = toolAt(path)
+  const position = useRef<number>(history.state?.position ?? 0)
   const [open, setOpen] = useState(false)
   const [guarded, setGuarded] = useState(false)
   useEffect(() => {
     document.documentElement.lang = language
     document.title = t(tool.title) + ' · Tools'
   }, [tool, language, t])
-  useEffect(() => {
-    const path = '#/' + tool.id
-    if (location.hash !== path) history.replaceState(null, '', path)
-    const route = () => {
-      const next = currentTool()
-      if (
-        next !== tool &&
-        guarded &&
-        !confirm(
-          t(
-            tool.group === '链上交互'
-              ? '离开会暂停交易跟踪。本地保留恢复进度，钱包请求和链上交易仍可能继续。确定离开吗？'
-              : '离开会清空当前钱包及密钥，确定继续吗？',
-          ),
-        )
-      ) {
-        history.replaceState(null, '', path)
+  function canLeave(next: string) {
+    return (
+      toolAt(next) === tool ||
+      !guarded ||
+      confirm(
+        t(
+          tool.group === '链上交互'
+            ? '离开会暂停交易跟踪。本地保留恢复进度，钱包请求和链上交易仍可能继续。确定离开吗？'
+            : '离开会清空当前钱包及密钥，确定继续吗？',
+        ),
+      )
+    )
+  }
+  function show(next: string) {
+    if (toolAt(next) !== tool) setGuarded(false)
+    setPath(next)
+    setOpen(false)
+    window.scrollTo(0, 0)
+  }
+
+  useLayoutEffect(() => {
+    history.replaceState({ position: position.current }, '', currentPath())
+  }, [])
+
+  useLayoutEffect(() => {
+    const replace = (url: string) => history.replaceState({ position: position.current }, '', url)
+    function traverse() {
+      const next = currentPath()
+      const index = history.state?.position
+      if (!canLeave(next)) {
+        // Undo a back/forward traversal without overwriting its destination.
+        if (Number.isSafeInteger(index) && index !== position.current)
+          history.go(position.current - index)
+        else replace(path)
         return
       }
-      if (next !== tool) setGuarded(false)
-      else if (location.hash !== path) history.replaceState(null, '', path)
-      window.scrollTo(0, 0)
-      setTool(next)
-      setOpen(false)
+      position.current = index ?? position.current + 1
+      if (location.hash || location.search || location.pathname !== next || index == null)
+        replace(next)
+      if (next !== path) show(next)
     }
-    window.addEventListener('hashchange', route)
-    return () => window.removeEventListener('hashchange', route)
-  }, [tool, guarded, t])
+    function bookmark() {
+      if (location.hash) traverse()
+    }
+    window.addEventListener('popstate', traverse)
+    window.addEventListener('hashchange', bookmark)
+    return () => {
+      window.removeEventListener('popstate', traverse)
+      window.removeEventListener('hashchange', bookmark)
+    }
+  })
   return (
     <TextContext.Provider value={t}>
       <aside
@@ -279,8 +307,24 @@ function App() {
             <Fragment key={id}>
               {tools[index - 1]?.group !== group && <div className="nav-title">{t(group)}</div>}
               <a
-                href={'#/' + id}
-                onClick={() => setOpen(false)}
+                href={paths[id]}
+                onClick={(event) => {
+                  if (
+                    event.button !== 0 ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  )
+                    return
+                  event.preventDefault()
+                  const next = paths[id]
+                  setOpen(false)
+                  if (next === path || !canLeave(next)) return
+                  history.pushState({ position: position.current + 1 }, '', next)
+                  position.current++
+                  show(next)
+                }}
                 aria-current={id === tool.id ? 'page' : undefined}
               >
                 <Icon />

@@ -82,7 +82,6 @@ export default defineConfig(({ command, mode, isPreview }) => {
       ],
     },
     build: { assetsInlineLimit: 0 },
-    base: './',
     worker: { format: 'es' },
   }
 })

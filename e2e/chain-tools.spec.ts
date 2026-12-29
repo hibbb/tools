@@ -210,7 +210,7 @@ test('首页默认显示 Gas Tracker，用量在图表和费用之间', async ({
     })
   })
   await page.goto('/')
-  await expect(page).toHaveURL(/#\/gas$/)
+  await expect(page).toHaveURL('/')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gas Tracker')
   await expect(page.getByText('中 · P50')).toBeVisible()
   await expect(page.locator('[aria-label="历史基础费"] > div')).toHaveCount(12)
@@ -375,7 +375,7 @@ test('行情失败保留 ETH，自动刷新保留手动价格，可切回链上�
 test('失效书签首次访问和首页内切换均回到默认路径', async ({ page }) => {
   for (const path of ['obsolete', 'unknown']) {
     await page.goto('/#/' + path)
-    await expect(page).toHaveURL(/#\/gas$/)
+    await expect(page).toHaveURL('/')
     await expect(page.locator('main h1')).toHaveText('Gas Tracker')
   }
   await expect(page.locator('nav .nav-title')).toHaveText([

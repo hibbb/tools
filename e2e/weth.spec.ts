@@ -469,7 +469,7 @@ test('等待钱包确认期间取消离开仍可跟踪原交易', async ({ page 
     page.waitForEvent('dialog').then((d) => d.dismiss()),
     page.getByRole('link', { name: '时间戳转换' }).click(),
   ])
-  await expect(page).toHaveURL(/#\/weth$/)
+  await expect(page).toHaveURL('/weth')
   await page.evaluate(() => window.dispatchEvent(new Event('finishPrompt')))
   await expect(page.getByText(/交易已上链/)).toBeVisible()
   expect(await page.evaluate(() => window.fake.sent)).toHaveLength(1)
@@ -484,7 +484,7 @@ test('等待钱包期间切换工具，返回后恢复哈希并核验而不重�
     page.waitForEvent('dialog').then((d) => d.accept()),
     page.getByRole('link', { name: '时间戳转换' }).click(),
   ])
-  await expect(page).toHaveURL(/#\/timestamp$/)
+  await expect(page).toHaveURL('/time')
   await page.getByRole('link', { name: 'ETH 包装与解包' }).click()
   await expect(page.getByText('已恢复本地交易进度，请连接原账户。')).toBeVisible()
   await page.evaluate(() => window.dispatchEvent(new Event('finishPrompt')))
@@ -536,5 +536,14 @@ test('签名前节点落后则终止发送', async ({ page }) => {
   await setMode(page, 'stale-head')
   await button(page, '确认并在钱包中签名').click()
   await expect(page.getByRole('alert')).toContainText('区块时间异常')
+  expect(await page.evaluate(() => window.fake.sent)).toHaveLength(0)
+})
+
+test('预览后地址栏已离开 WETH 时禁止发送', async ({ page }) => {
+  await setup(page)
+  await prepare(page)
+  await page.evaluate(() => history.replaceState(history.state, '', '/time'))
+  await button(page, '确认并在钱包中签名').click()
+  await expect(page.getByRole('alert')).toContainText('页面状态已变化')
   expect(await page.evaluate(() => window.fake.sent)).toHaveLength(0)
 })
