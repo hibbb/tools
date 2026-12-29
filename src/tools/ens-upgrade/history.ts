@@ -1,3 +1,4 @@
+import { historyBlocks } from '../../chain/ensHistory'
 import {
   concatHex,
   keccak256,
@@ -72,12 +73,8 @@ export function filteredLogs(raw: unknown, filter: Parameters<GetLogs>[0]) {
 // Deployment heights verified against mainnet creation transactions. Restrict
 // every security scan to the contract and relevant event.
 export const deploymentBlocks = {
-  legacy: 3327417n,
-  registry: 9380380n,
+  ...historyBlocks,
   v2: 26105621n,
-  public1: 9412610n,
-  public2: 16925619n,
-  public3: 22764828n,
 } as const
 
 export async function childNodes(getLogs: GetLogs, name: Name, end: bigint, from?: bigint) {

@@ -30,9 +30,11 @@ export function queryWorker(
           ? query.drpc
             ? 'dRPC'
             : 'PublicNode'
-          : query.source === 'routescan'
-            ? 'Routescan'
-            : 'Blockscout'
+          : query.source === 'etherscan'
+            ? 'Etherscan'
+            : query.source === 'routescan'
+              ? 'Routescan'
+              : 'Blockscout'
   const timeout =
     'publicRead' in query
       ? alchemy && query.method === 'eth_getLogs'

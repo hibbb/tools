@@ -1,3 +1,4 @@
+import { historyContracts } from '../../chain/ensHistory'
 import {
   encodeAbiParameters,
   encodeFunctionData,
@@ -27,10 +28,9 @@ export function check(ok: unknown, message: string): asserts ok {
 
 // Ethereum mainnet. Pin the deployed runtimes including their immutables.
 export const contracts = {
+  ...historyContracts,
   // MetaMask EIP7702StatelessDeleGatorImpl v1.3.0, Ethereum mainnet.
   metamask: '0x63c0c19a282a1b52b07dd5a65b58948a07dae32b',
-  legacy: '0x314159265dd8dbb310642f98f50c066173c1259b',
-  registry: '0x00000000000c2e074ec69a0dfb2997ba6c7d2e1e',
   registrar: '0x57f1887a8bf19b14fc0df6fd9b2acc9af147ea85',
   wrapper: '0xd4416b13d2b3a9abae7acd5d6c2bbdbe25686401',
   v2: '0xf60aba43e1f7f3dab1186ff03b561401c9df85e2',
@@ -42,9 +42,6 @@ export const contracts = {
   universal: universalResolverAddress,
   universalProxy: '0xcffd2ae680cd110d28739a70922636b5937b022b',
   universalV2: '0x06fdd07f007adac667177b46ab2eb9a75132cfd5',
-  public1: '0x4976fb03c32e5b8cfe2b6ccb31c09ba78ebaba41',
-  public2: '0x231b0ee14048e9dccd1d247744d114a4eb5e8e63',
-  public3: '0xf29100983e058b709f3d539b0c765937b804ac15',
 } as const
 export type Key = keyof typeof contracts
 export const runtimes: Record<Key, Hex> = {

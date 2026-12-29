@@ -120,7 +120,10 @@ async function corroborate(range: Range, sources: Source[], signal?: AbortSignal
     }
     if (!sources.length) break
   }
-  const detail = [...failures].map(([name, reason]) => name + ' ' + reason).join('；')
+  const detail = [...failures]
+    .map(([name, reason]) => (reason === '请求失败' ? name + ' ' + reason : reason))
+    .join(' ')
+  const children = range.address === contracts.registry || range.address === contracts.legacy
   throw new UpgradeError(
     (approval
       ? '无法从两个来源核对 V2 全局授权（近期 ' +
@@ -128,7 +131,13 @@ async function corroborate(range: Range, sources: Source[], signal?: AbortSignal
         '–' +
         BigInt(range.toBlock) +
         '）。'
-      : '历史事件未能核实，请稍后重试。') + detail,
+      : children
+        ? '无法从两个来源核对子名称历史，请稍后重试。'
+        : range.topics.length
+          ? '无法从两个来源核对解析记录历史，请稍后重试。'
+          : '历史事件未能核实，请稍后重试。') +
+      ' ' +
+      detail,
   )
 }
 
@@ -139,6 +148,28 @@ export function preferredLogs(s: Snapshot, cache: HistoryCache = newHistoryCache
   async function segment(range: Range, head: Anchor, long: boolean, prior?: Anchor) {
     const approval = range.address === contracts.v2
     const sources: Source[] = []
+    const historical = long && range.topics.length === 2 && !Array.isArray(range.address)
+    const routescan: Source = [
+      'Routescan',
+      async () => {
+        const wait = (cache.routescanAt ?? 0) - Date.now()
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+        signal?.throwIfAborted()
+        try {
+          return await queryWorker({ filter: range, hash: head.hash, source: 'routescan' }, signal)
+        } finally {
+          cache.routescanAt = Date.now() + 650
+        }
+      },
+    ]
+    if (historical)
+      sources.push(
+        [
+          'Etherscan',
+          () => queryWorker({ filter: range, hash: head.hash, source: 'etherscan' }, signal),
+        ],
+        routescan,
+      )
     if (!long || !cache.walletHistoryUnavailable)
       sources.push([
         '钱包',
@@ -152,23 +183,11 @@ export function preferredLogs(s: Snapshot, cache: HistoryCache = newHistoryCache
         },
       ])
     if (long) {
-      for (const source of ['blockscout', 'routescan'] as const) {
-        sources.push([
-          source,
-          async () => {
-            if (source === 'routescan') {
-              const wait = (cache.routescanAt ?? 0) - Date.now()
-              if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
-              signal?.throwIfAborted()
-            }
-            try {
-              return await queryWorker({ filter: range, hash: head.hash, source }, signal)
-            } finally {
-              if (source === 'routescan') cache.routescanAt = Date.now() + 650
-            }
-          },
-        ])
-      }
+      if (!historical) sources.push(routescan)
+      sources.push([
+        'Blockscout',
+        () => queryWorker({ filter: range, hash: head.hash, source: 'blockscout' }, signal),
+      ])
     } else {
       for (const drpc of [false, true]) {
         if (!drpc && s.provider === publicProvider) continue
@@ -186,7 +205,7 @@ export function preferredLogs(s: Snapshot, cache: HistoryCache = newHistoryCache
       ? alchemyHistory && !cache.alchemyUnavailable
       : alchemyEnabled || (approval && hostedApprovals)
     if (alchemy && s.provider !== alchemyProvider)
-      sources.splice(approval ? 1 : 2, 0, [
+      sources.splice(long ? sources.length - 1 : approval ? 1 : 2, 0, [
         'Alchemy',
         async () => {
           try {

@@ -1,3 +1,4 @@
+import { historyQuery, etherscanHistory } from './_history.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readJson } from '../src/chain/readJson.js'
 
@@ -78,13 +79,15 @@ export async function serveApprovals(
   graphKey?: string,
   rpcKey?: string,
   local = false,
+  historyKey = process.env.ETHERSCAN_API_KEY,
 ) {
   const reply = (status: number, data: unknown = null) => {
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
     res.end(JSON.stringify(data))
   }
+  const history = historyQuery(req.body)
   const graph = graphQuery(req.body)
-  const key = graph ? graphKey : rpcKey
+  const key = history ? historyKey : graph ? graphKey : rpcKey
   if (!key) return reply(404)
   if (
     req.method !== 'POST' ||
@@ -97,7 +100,7 @@ export async function serveApprovals(
   const length = Number(req.headers['content-length'])
   if (!Number.isInteger(length) || length <= 0 || length > 1024) return reply(413)
   const query = approvalQuery(req.body)
-  if (!query && !graph) return reply(400)
+  if (!query && !graph && !history) return reply(400)
   const now = Math.floor(Date.now() / 60000)
   if (now !== minute) {
     minute = now
@@ -105,6 +108,7 @@ export async function serveApprovals(
   }
   if (++count > 120) return reply(429)
   try {
+    if (history) return reply(200, await etherscanHistory(history, key))
     if (graph) {
       const origin = req.headers.origin
       const response = await fetch(graphUrl, {

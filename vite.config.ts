@@ -14,7 +14,7 @@ const rules = vercel.headers.map(({ source, headers }) => ({
 export default defineConfig(({ command, mode, isPreview }) => {
   // A non-VITE_ key remains on the local development server. Production bundles
   // receive only false feature flags and never contain the credential.
-  const env = loadEnv(mode, process.cwd(), ['ALCHEMY_', 'THE_GRAPH_'])
+  const env = loadEnv(mode, process.cwd(), ['ALCHEMY_', 'THE_GRAPH_', 'ETHERSCAN_'])
   const key =
     command === 'serve' && !isPreview && mode !== 'test' ? env.ALCHEMY_API_KEY?.trim() : undefined
   if (key && !/^[a-zA-Z0-9_-]{8,128}$/.test(key)) throw Error('ALCHEMY_API_KEY 配置格式无效。')
@@ -51,6 +51,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
                 env.THE_GRAPH_API_KEY,
                 undefined,
                 true,
+                env.ETHERSCAN_API_KEY,
               )
             } catch {
               res.writeHead(400).end()

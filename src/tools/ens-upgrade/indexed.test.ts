@@ -69,7 +69,7 @@ afterEach(() => vi.unstubAllGlobals())
 test.each([false, true])('分段核对历史与近期区间，钱包失败 %s', async (fails) => {
   const { queries, s, rpc } = fixture(fails)
   expect(await preferredLogs(s)(filter)).toEqual([event('0x44'), event('0x45')])
-  expect(queries[0]).toEqual({ filter: { ...filter, toBlock: '0x44' }, hash, source: 'blockscout' })
+  expect(queries[0]).toEqual({ filter: { ...filter, toBlock: '0x44' }, hash, source: 'routescan' })
   expect(queries.at(-1)).toMatchObject({
     recent: true,
     filter: { ...filter, fromBlock: '0x45' },
@@ -182,4 +182,48 @@ test('近期钱包不可用时使用 dRPC 补足两路，哈希冲突禁止使�
     },
   )
   await expect(preferredLogs(s)(f)).rejects.toThrow(/哈希不一致/)
+})
+
+test.each(['ok', 'offline', 'conflict', 'single'])('子名称历史双源核验 %s', async (mode) => {
+  const { s, rpc } = fixture(true)
+  const used: string[] = []
+  vi.stubGlobal(
+    'Worker',
+    class {
+      onmessage?: (e: { data: unknown }) => void
+      terminate() {}
+      postMessage(query: Query | RecentQuery) {
+        const source = query.source ?? 'rpc'
+        used.push(source)
+        const failed =
+          (mode === 'offline' && source === 'etherscan') ||
+          (mode === 'single' && source !== 'routescan')
+        const conflict = mode === 'conflict' && source === 'routescan'
+        this.onmessage?.({
+          data: failed
+            ? { error: source + ' 查询失败。' }
+            : conflict
+              ? { conflict: true, error: '历史区块哈希不一致。' }
+              : { result: [] },
+        })
+      }
+    },
+  )
+  const cache = newHistoryCache()
+  const result = preferredLogs(
+    s,
+    cache,
+  )({ ...filter, address: contracts.registry, topics: [hash, headHash] })
+  if (mode === 'conflict' || mode === 'single') {
+    await expect(result).rejects.toThrow(mode === 'conflict' ? /哈希不一致/ : /两个来源核对子名称/)
+    expect(cache.prefixes.size).toBe(0)
+    if (mode === 'conflict') expect(used).toEqual(['etherscan', 'routescan'])
+  } else {
+    await expect(result).resolves.toEqual([])
+    expect(used.slice(0, 2)).toEqual(['etherscan', 'routescan'])
+    expect(used.includes('blockscout')).toBe(mode === 'offline')
+    expect(rpc.mock.calls.filter((c) => c[0] === 'eth_getLogs')).toHaveLength(
+      mode === 'offline' ? 2 : 1,
+    )
+  }
 })

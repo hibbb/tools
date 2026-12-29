@@ -12,7 +12,7 @@ export function graphRead({ owner, hash }: GraphQuery) {
 export type Query = {
   filter: Parameters<GetLogs>[0]
   hash: string
-  source?: 'blockscout' | 'routescan'
+  source?: 'blockscout' | 'routescan' | 'etherscan'
 }
 export type RecentQuery = Query & {
   recent: true
@@ -37,6 +37,8 @@ async function fetchJson(url: string, source: string, options?: RequestInit) {
     throw new LogsError(source + ' 网络连接失败，请检查网络或浏览器跨域访问。')
   }
   if (!response.ok || response.status === 204) {
+    if (source === 'Etherscan' && response.status === 404)
+      throw new LogsError('未配置 Etherscan 历史查询。')
     if (source === 'ENS Subgraph') {
       if (response.status === 404)
         throw new LogsError('未配置 ENS 授权接口，请检查服务端 THE_GRAPH_API_KEY。')
@@ -73,7 +75,19 @@ function position(value: unknown) {
 export async function indexedEvents({ filter, hash, source = 'blockscout' }: Query) {
   const { address, topics, fromBlock, toBlock } = filter
   const end = BigInt(toBlock).toString()
-  const label = source === 'routescan' ? 'Routescan' : 'Blockscout'
+  const label =
+    source === 'etherscan' ? 'Etherscan' : source === 'routescan' ? 'Routescan' : 'Blockscout'
+  if (source === 'etherscan') {
+    if (Array.isArray(address)) throw Error()
+    const response = (await fetchJson('/api/ens-approvals', label, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ history: filter, expectedHash: hash }),
+    })) as Record<string, unknown>
+    if (response.number !== toBlock || response.hash !== hash.toLowerCase())
+      throw new InvalidHistory('Etherscan 历史区块哈希不一致。')
+    return parseLogs(response.logs, address, filter, label)
+  }
   if (source === 'routescan') {
     const { result } = await get(
       '?' +
@@ -125,8 +139,6 @@ export async function indexedEvents({ filter, hash, source = 'blockscout' }: Que
       }
     } else if (topics.length) throw Error()
     const { status, message, result } = await get('?' + params, source)
-    if (Array.isArray(result) && result.length >= 1000)
-      throw new InvalidHistory(label + ' 日志达到上限。')
     if (!Array.isArray(result)) throw new LogsError(label + ' 日志查询失败或结果达到接口上限。')
     if (
       !result.length &&
@@ -136,38 +148,55 @@ export async function indexedEvents({ filter, hash, source = 'blockscout' }: Que
       continue
     if (status !== '1' || message !== 'OK' || !result.length)
       throw new LogsError(label + ' 日志接口未成功返回结果。')
-    for (const item of result) {
-      if (
-        item.address.toLowerCase() !== contract.toLowerCase() ||
-        !Array.isArray(item.topics) ||
-        item.topics.length > 4 ||
-        ('removed' in item && item.removed !== false)
-      )
-        throw Error()
-      const event = [...item.topics]
-      while (event.length && event.at(-1) === null) event.pop()
-      if (!event.every((t) => typeof t === 'string' && /^0x[\da-f]{64}$/.test(t))) throw Error()
-      if (topics[2] && event[2] === topics[2] && event[1] !== topics[1]) continue
-      if (!topics.every((t, i) => t === null || event[i] === t)) throw Error()
-      const blockNumber = position(item.blockNumber)
-      if (BigInt(blockNumber) < BigInt(fromBlock) || BigInt(blockNumber) > BigInt(toBlock))
-        throw Error()
-      logs.push({
-        address: contract,
-        topics: event,
-        blockNumber,
-        logIndex: position(item.logIndex),
-        data: item.data,
-        transactionHash: item.transactionHash,
-        removed: false,
-      })
-    }
+    logs.push(...parseLogs(result, contract, filter, label))
   }
-  return logs.sort(
-    (a, b) =>
-      Number(BigInt(a.blockNumber) - BigInt(b.blockNumber)) ||
-      Number(BigInt(a.logIndex) - BigInt(b.logIndex)),
+  return logs.sort(compareLogs)
+}
+
+function compareLogs(a: Log, b: Log) {
+  return (
+    Number(BigInt(a.blockNumber) - BigInt(b.blockNumber)) ||
+    Number(BigInt(a.logIndex) - BigInt(b.logIndex))
   )
+}
+
+function parseLogs(
+  result: unknown,
+  contract: Log['address'],
+  filter: Query['filter'],
+  label: string,
+) {
+  const { topics, fromBlock, toBlock } = filter
+  if (!Array.isArray(result)) throw new InvalidHistory(label + ' 响应结构异常。')
+  if (result.length >= 1000) throw new InvalidHistory(label + ' 日志达到上限。')
+  const logs: Log[] = []
+  for (const item of result) {
+    if (
+      item.address.toLowerCase() !== contract.toLowerCase() ||
+      !Array.isArray(item.topics) ||
+      item.topics.length > 4 ||
+      ('removed' in item && item.removed !== false)
+    )
+      throw Error()
+    const event = [...item.topics]
+    while (event.length && event.at(-1) === null) event.pop()
+    if (!event.every((t) => typeof t === 'string' && /^0x[\da-f]{64}$/.test(t))) throw Error()
+    if (topics[2] && event[2] === topics[2] && event[1] !== topics[1]) continue
+    if (!topics.every((t, i) => t === null || event[i] === t)) throw Error()
+    const blockNumber = position(item.blockNumber)
+    if (BigInt(blockNumber) < BigInt(fromBlock) || BigInt(blockNumber) > BigInt(toBlock))
+      throw Error()
+    logs.push({
+      address: contract,
+      topics: event,
+      blockNumber,
+      logIndex: position(item.logIndex),
+      data: item.data,
+      transactionHash: item.transactionHash,
+      removed: false,
+    })
+  }
+  return logs.sort(compareLogs)
 }
 
 // Bound direct RPC queries to the recent suffix.
