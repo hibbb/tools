@@ -1,5 +1,6 @@
 import { useLocale, useText } from '../../ui/language'
 import { useEffect, useState, type ReactNode } from 'react'
+import styles from './Gas.module.css'
 import { Mainnet } from '../../chain/Mainnet'
 import { css, Modes, Notice } from '../../ui/Workbench'
 import { quoteLifetime, readFees, type publicFees } from './fees'
@@ -121,15 +122,17 @@ export function GasSource(props: Props) {
   const [source, setSource] = useState<'public' | 'wallet'>('public')
   return (
     <>
-      <Modes
-        label={t('查询来源')}
-        options={[
-          ['public', '公共节点'],
-          ['wallet', '钱包节点'],
-        ]}
-        value={source}
-        onChange={setSource}
-      />
+      <div className={styles.sources}>
+        <Modes
+          label={t('查询来源')}
+          options={[
+            ['public', '公共节点'],
+            ['wallet', '钱包节点'],
+          ]}
+          value={source}
+          onChange={setSource}
+        />
+      </div>
       {source === 'public' ? (
         <PublicGas {...props} />
       ) : (

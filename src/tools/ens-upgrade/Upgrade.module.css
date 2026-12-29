@@ -1,5 +1,7 @@
 .layout {
-  display: contents;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
 .layout h3 {
   margin: 0;
@@ -36,7 +38,7 @@
 }
 .recordRows {
   display: grid;
-  gap: 5px;
+  gap: 8px;
 }
 .recordRow {
   display: grid;
@@ -63,8 +65,8 @@
 }
 @media (max-width: 580px) {
   .queryRow {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 5px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
   }
   .queryRow > button {
     padding-inline: 10px;

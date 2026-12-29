@@ -1,3 +1,4 @@
+import styles from './Timestamp.module.css'
 import { useLocale, useText } from '../../ui/language'
 import { useState, useEffect, type ClipboardEvent } from 'react'
 import { Header, Select } from '../../ui/Controls'
@@ -47,7 +48,7 @@ function Clock({ target, useNow }: { target?: number; useNow: (ms: number) => vo
     return () => clearInterval(timer)
   }, [])
   return (
-    <section>
+    <section className={styles.clock}>
       <div className="row">
         <div>
           <p>{t('当前 Unix 秒')}</p>

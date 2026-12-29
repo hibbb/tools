@@ -77,7 +77,7 @@ function Amounts({ token }: { token: boolean }) {
     error = (e as Error).message
   }
   return (
-    <section>
+    <section className={css.amounts}>
       {token && (
         <div className={css.bar}>
           <label>

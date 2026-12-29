@@ -8,7 +8,7 @@
   position: relative;
   isolation: isolate;
   background: linear-gradient(105deg, var(--surface) 46%, var(--surface-muted));
-  padding: 30px 32px 31px;
+  padding: 24px;
 }
 .hero::before {
   content: '';
@@ -127,7 +127,7 @@
   margin-bottom: 16px;
 }
 .results {
-  margin-top: 30px;
+  margin-top: 22px;
 }
 .badge {
   font-size: 12px;
@@ -148,7 +148,7 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  min-height: 197px;
+  min-height: 150px;
   padding: 25px 12px;
   color: var(--muted);
   font-size: 13px;
@@ -324,7 +324,7 @@
 }
 @media (max-width: 580px) {
   .hero {
-    padding: 18px;
+    padding: 16px;
   }
   .controls {
     grid-template-columns: repeat(2, minmax(0, 1fr));

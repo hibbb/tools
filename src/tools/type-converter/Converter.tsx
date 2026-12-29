@@ -90,58 +90,64 @@ export default function Converter() {
           />
         </div>
       </div>
-      <section className={styles.box}>
-        <div className="row">
-          <h2>{t('输入')}</h2>
-          <button className="quiet" disabled={!input} onClick={() => setInput('')}>
-            <Eraser />
-            {t('清空')}
-          </button>
-        </div>
-        <textarea
-          aria-label={t('输入')}
-          autoComplete="off"
-          spellCheck={false}
-          autoCapitalize="off"
-          value={input}
-          placeholder={t('输入或粘贴 ' + names[from] + '…')}
-          onChange={(e) => setInput(e.target.value)}
-        />
-        <div className={styles.options}>
-          {error ? (
-            <span role="alert">{t(error)}</span>
-          ) : (
-            <span>{countText(t, result?.size ?? 0, '字节', 'byte')}</span>
-          )}
-          {textOutput && (
-            <label>
-              <input type="checkbox" checked={strip} onChange={(e) => setStrip(e.target.checked)} />
-              {t('去掉尾部 00（有损）')}
-            </label>
-          )}
-          {to === 'bytes32' && t('右补零至 32 字节')}
-          {to === 'uint256' && t('左补零至 32 字节')}
-        </div>
-      </section>
-      <section className={styles.box}>
-        <div className="row">
-          <h2>{t('结果')}</h2>
-          {result ? (
-            <CopyButton value={result.value} label={t('复制结果')} />
-          ) : (
-            <span className={styles.hint}>
-              {t(names[from])} <ArrowRight /> {t(names[to])}
-            </span>
-          )}
-        </div>
-        <textarea
-          aria-label={t('结果')}
-          readOnly
-          value={preview ?? ''}
-          placeholder={result ? t('空字符串') : t('转换结果将在这里显示')}
-        />
-        {result && preview !== result.value && <p>{t('控制字符已转义显示，复制时保留原值。')}</p>}
-      </section>
+      <div className={styles.panes}>
+        <section className={styles.box}>
+          <div className="row">
+            <h2>{t('输入')}</h2>
+            <button className="quiet" disabled={!input} onClick={() => setInput('')}>
+              <Eraser />
+              {t('清空')}
+            </button>
+          </div>
+          <textarea
+            aria-label={t('输入')}
+            autoComplete="off"
+            spellCheck={false}
+            autoCapitalize="off"
+            value={input}
+            placeholder={t('输入或粘贴 ' + names[from] + '…')}
+            onChange={(e) => setInput(e.target.value)}
+          />
+          <div className={styles.options}>
+            {error ? (
+              <span role="alert">{t(error)}</span>
+            ) : (
+              <span>{countText(t, result?.size ?? 0, '字节', 'byte')}</span>
+            )}
+            {textOutput && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={strip}
+                  onChange={(e) => setStrip(e.target.checked)}
+                />
+                {t('去掉尾部 00（有损）')}
+              </label>
+            )}
+            {to === 'bytes32' && t('右补零至 32 字节')}
+            {to === 'uint256' && t('左补零至 32 字节')}
+          </div>
+        </section>
+        <section className={styles.box}>
+          <div className="row">
+            <h2>{t('结果')}</h2>
+            {result ? (
+              <CopyButton value={result.value} label={t('复制结果')} />
+            ) : (
+              <span className={styles.hint}>
+                {t(names[from])} <ArrowRight /> {t(names[to])}
+              </span>
+            )}
+          </div>
+          <textarea
+            aria-label={t('结果')}
+            readOnly
+            value={preview ?? ''}
+            placeholder={result ? t('空字符串') : t('转换结果将在这里显示')}
+          />
+          {result && preview !== result.value && <p>{t('控制字符已转义显示，复制时保留原值。')}</p>}
+        </section>
+      </div>
     </>
   )
 }

@@ -206,24 +206,26 @@ export default function Addresses() {
         <p>{t('本工具不查询账户归属、合约状态或资金安全性。')}</p>
       </Header>
       <Workbench>
-        <Modes
-          label="币种"
-          options={[
-            ['Ethereum', 'Ethereum'],
-            ['Bitcoin', 'Bitcoin'],
-          ]}
-          value={coin}
-          onChange={setCoin}
-        />
-        <Modes
-          options={[
-            ['single', '校验与转换'],
-            ['compare', '地址比较'],
-            ['batch', '批量处理'],
-          ]}
-          value={mode}
-          onChange={setMode}
-        />
+        <div className={styles.switches}>
+          <Modes
+            label="币种"
+            options={[
+              ['Ethereum', 'Ethereum'],
+              ['Bitcoin', 'Bitcoin'],
+            ]}
+            value={coin}
+            onChange={setCoin}
+          />
+          <Modes
+            options={[
+              ['single', '校验与转换'],
+              ['compare', '地址比较'],
+              ['batch', '批量处理'],
+            ]}
+            value={mode}
+            onChange={setMode}
+          />
+        </div>
         {btc ? (
           <Suspense fallback={null}>
             <Bitcoin mode={mode} />

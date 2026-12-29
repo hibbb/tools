@@ -15,13 +15,13 @@ export default function Gas() {
   const [manual, setManual] = useState<string>()
   const units = /^[1-9]\d{0,11}$/.test(gas) ? BigInt(gas) : undefined
   const usage = (
-    <section>
+    <div className={styles.usage}>
       <label>
         {t('Gas 用量')}
         <input inputMode="numeric" value={gas} onChange={(e) => setGas(e.target.value)} />
       </label>
       <Notice message={units === undefined ? '请输入最多 12 位的正整数。' : undefined} />
-    </section>
+    </div>
   )
   return (
     <>
@@ -45,15 +45,15 @@ export default function Gas() {
           )}
         </p>
       </Header>
-      <Workbench>
+      <Workbench className={styles.dashboard}>
         <GasSource
           placeholder={
             <>
-              <section>
+              <section className={styles.trend}>
                 <h2>{t('基础费趋势')}</h2>
                 <p>{t('查询成功后显示最近区块的基础费与优先费报价。')}</p>
               </section>
-              {usage}
+              <section className={styles.cost}>{usage}</section>
             </>
           }
         >
@@ -61,7 +61,7 @@ export default function Gas() {
             const max = history.reduce((m, x) => (x > m ? x : m), 1n)
             return (
               <>
-                <section>
+                <section className={styles.trend}>
                   <div className="row">
                     <div>
                       <p>{t('当前基础费 · Gwei')}</p>
@@ -101,16 +101,18 @@ export default function Gas() {
                     </p>
                   )}
                 </section>
-                {usage}
-                <Estimates
-                  spot={spot}
-                  manual={manual}
-                  setManual={setManual}
-                  units={units}
-                  base={next ?? base}
-                  tips={tips}
-                  fallback={!!fallback}
-                />
+                <section className={styles.cost}>
+                  {usage}
+                  <Estimates
+                    spot={spot}
+                    manual={manual}
+                    setManual={setManual}
+                    units={units}
+                    base={next ?? base}
+                    tips={tips}
+                    fallback={!!fallback}
+                  />
+                </section>
               </>
             )
           }}
@@ -155,29 +157,27 @@ function Estimates({
   const custom = manual !== undefined
   const answer = custom ? manualPrice(manual) : expired ? undefined : spot?.answer
   return (
-    <section>
-      <div className="row">
-        <h2>{t('预估费用')}</h2>
-        <div className={styles.spot}>
-          {custom ? (
-            <strong>{t('手动价格')}</strong>
-          ) : spot && !expired ? (
-            <>
-              <strong>ETH/USD · ${formatUnits(spot.answer, 8)}</strong>
-              <span>
-                Chainlink · {locale === 'en' && 'Updated '}
-                {new Date(spot.timestamp).toLocaleString(locale)}
-                {locale === 'zh-CN' && ' 更新'}
-              </span>
-            </>
-          ) : (
-            <span>{expired ? t('Chainlink 报价已过期') : t('Chainlink 报价不可用或已过期')}</span>
-          )}
-          <button className="quiet" onClick={() => setManual(custom ? undefined : '')}>
-            {custom ? t('恢复 Chainlink') : t('手动输入价格')}
-          </button>
-        </div>
+    <>
+      <div className={styles.spot}>
+        {custom ? (
+          <strong>{t('手动价格')}</strong>
+        ) : spot && !expired ? (
+          <>
+            <strong>ETH/USD · ${formatUnits(spot.answer, 8)}</strong>
+            <span>
+              Chainlink · {locale === 'en' && 'Updated '}
+              {new Date(spot.timestamp).toLocaleString(locale)}
+              {locale === 'zh-CN' && ' 更新'}
+            </span>
+          </>
+        ) : (
+          <span>{expired ? t('Chainlink 报价已过期') : t('Chainlink 报价不可用或已过期')}</span>
+        )}
+        <button className="quiet" onClick={() => setManual(custom ? undefined : '')}>
+          {custom ? t('恢复 Chainlink') : t('手动输入价格')}
+        </button>
       </div>
+      <h2>{t('预估费用')}</h2>
       {custom && (
         <div>
           <label>
@@ -206,13 +206,13 @@ function Estimates({
               <strong>
                 {fallback ? t('当前报价') : t(['低 · P10', '中 · P50', '高 · P90'][i]!)}
               </strong>
-              <div>
+              <div className={styles.rate}>
                 <code>{gwei(price)} Gwei</code>
                 <p>
                   {t('含优先费')} {gwei(tip)} Gwei
                 </p>
               </div>
-              <div>
+              <div className={styles.estimate}>
                 <Result
                   label={t('预估费用 · ETH')}
                   value={fee === undefined ? undefined : formatUnits(fee, 18)}
@@ -225,6 +225,6 @@ function Estimates({
           )
         })}
       </div>
-    </section>
+    </>
   )
 }

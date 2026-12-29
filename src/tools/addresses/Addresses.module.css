@@ -34,3 +34,14 @@
     margin-top: 8px;
   }
 }
+.switches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+@media (max-width: 580px) {
+  .switches > div {
+    width: 100%;
+  }
+}

@@ -138,7 +138,7 @@ export default function Hash() {
             <Result key={name} label={name} value={values?.[i]} />
           ))}
         </section>
-        <section>
+        <section className={css.support}>
           <label>
             {t('核对哈希')}
             <input

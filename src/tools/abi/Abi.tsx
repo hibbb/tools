@@ -156,7 +156,7 @@ function Editor({ mode }: { mode: Mode }) {
   const def = items?.[Number(selected)]
   return (
     <>
-      <section>
+      <section className={css.definition}>
         {mode === 'json' && (
           <label>
             {t('从文件导入')}

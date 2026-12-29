@@ -3,8 +3,14 @@ import type { ReactNode } from 'react'
 import { CopyButton } from './Controls'
 import css from './Workbench.module.css'
 
-export function Workbench({ children }: { children: ReactNode }) {
-  return <div className={css.work}>{children}</div>
+export function Workbench({
+  children,
+  className = '',
+}: {
+  children: ReactNode
+  className?: string
+}) {
+  return <div className={`${css.work} ${className}`}>{children}</div>
 }
 
 export function Modes<K extends string>({

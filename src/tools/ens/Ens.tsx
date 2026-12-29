@@ -1,3 +1,4 @@
+import styles from './Ens.module.css'
 import { useText } from '../../ui/language'
 import { useEffect, useRef, useState } from 'react'
 import { Header } from '../../ui/Controls'
@@ -72,7 +73,17 @@ function Details({ profile, remote = false }: { profile: Profile; remote?: boole
   )
 }
 
-function Remote({ input, disabled, action }: { input: string; disabled: boolean; action: string }) {
+function Remote({
+  input,
+  disabled,
+  action,
+  children,
+}: {
+  children: React.ReactNode
+  input: string
+  disabled: boolean
+  action: string
+}) {
   const t = useText()
 
   const [profile, setProfile] = useState<Profile>()
@@ -109,7 +120,19 @@ function Remote({ input, disabled, action }: { input: string; disabled: boolean;
   }
   return (
     <>
-      <section>
+      <div className={styles.action}>
+        {busy ? (
+          <button className="quiet" onClick={cancel}>
+            {t('查询中 · 取消')}
+          </button>
+        ) : (
+          <button className="primary" disabled={disabled} onClick={() => void query()}>
+            {t(action)}
+          </button>
+        )}
+      </div>
+      {children}
+      <section className={styles.policy}>
         <div className="row">
           <h2>Resolvio</h2>
           <span className={css.chip}>{t('公共 API · 无需钱包')}</span>
@@ -119,17 +142,6 @@ function Remote({ input, disabled, action }: { input: string; disabled: boolean;
             '点击查询会把名称或地址发送至 api.resolvio.xyz。结果可能来自缓存，未通过你的钱包节点独立核验。',
           )}
         </p>
-        <div>
-          {busy ? (
-            <button className="quiet" onClick={cancel}>
-              {t('查询中 · 取消')}
-            </button>
-          ) : (
-            <button className="primary" disabled={disabled} onClick={() => void query()}>
-              {t(action)}
-            </button>
-          )}
-        </div>
         <Notice message={error} />
       </section>
       {profile && <Details profile={profile} remote />}
@@ -144,6 +156,22 @@ export default function Ens() {
   const [source, setSource] = useState<'resolvio' | 'wallet'>('resolvio')
   const { value, error } = input.trim() ? attempt(() => target(input)) : {}
   const action = value?.address ? '反查主名称' : '解析地址'
+  const summary = (
+    <>
+      <Notice message={error} />
+      {value && (
+        <section className={css.results}>
+          {value.name && (
+            <>
+              <Result label={t('规范化名称')} value={value.name} />
+              <Result label="Namehash" value={value.hash} />
+            </>
+          )}
+          {value.address && <Result label={t('校验和地址')} value={value.address} />}
+        </section>
+      )}
+    </>
+  )
   return (
     <>
       <Header
@@ -166,7 +194,7 @@ export default function Ens() {
           )}
         </p>
       </Header>
-      <Workbench>
+      <Workbench className={source === 'resolvio' ? styles.lookup : undefined}>
         <Modes
           label={t('查询来源')}
           options={[
@@ -176,32 +204,27 @@ export default function Ens() {
           value={source}
           onChange={setSource}
         />
-        <section>
-          <label>
-            {t('ENS 名称或地址')}
-            <input
-              placeholder={t('vitalik.eth 或 0x…')}
-              spellCheck={false}
-              autoComplete="off"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-            />
-          </label>
-          <Notice message={error} />
-          {value?.name && (
-            <div>
-              <Result label={t('规范化名称')} value={value.name} />
-              <Result label="Namehash" value={value.hash} />
-            </div>
-          )}
-          {value?.address && <Result label={t('校验和地址')} value={value.address} />}
-        </section>
+        <label className={styles.input}>
+          {t('ENS 名称或地址')}
+          <input
+            placeholder={t('vitalik.eth 或 0x…')}
+            spellCheck={false}
+            autoComplete="off"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+          />
+        </label>
         {source === 'wallet' ? (
-          <Mainnet identity={input} query={resolve(input)} disabled={!value} action={t(action)}>
-            {(profile) => <Details profile={profile} />}
-          </Mainnet>
+          <>
+            {summary}
+            <Mainnet identity={input} query={resolve(input)} disabled={!value} action={t(action)}>
+              {(profile) => <Details profile={profile} />}
+            </Mainnet>
+          </>
         ) : (
-          <Remote key={input} input={input} action={t(action)} disabled={!value} />
+          <Remote key={input} input={input} action={t(action)} disabled={!value}>
+            {summary}
+          </Remote>
         )}
       </Workbench>
     </>

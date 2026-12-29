@@ -1,0 +1,24 @@
+.lookup .policy {
+  background: var(--surface-muted);
+  border: 0;
+  gap: 6px;
+  padding: 14px 18px;
+}
+.policy h2 {
+  font-size: 14px;
+}
+.action button {
+  min-height: 43px;
+  width: 100%;
+}
+@media (min-width: 680px) {
+  .lookup.lookup {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .lookup > :not(.input, .action) {
+    grid-column: 1/-1;
+  }
+  .action {
+    align-self: end;
+  }
+}

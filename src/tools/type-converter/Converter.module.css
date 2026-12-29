@@ -8,8 +8,23 @@
   width: 40px;
   height: 40px;
 }
-.box {
-  margin-top: 24px;
+.panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 20px;
+}
+.box > :global(.row) {
+  min-height: 34px;
+}
+@media (min-width: 1091px) {
+  .panes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 72px;
+  }
+  .panes .box textarea {
+    min-height: 240px;
+  }
 }
 .box textarea {
   width: 100%;
